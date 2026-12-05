@@ -1,0 +1,82 @@
+# Phase 1 staging deploy for cloudflare-webmail (manual trigger only).
+# Deploys only to the staging resources named in the staging manifest
+# secret; production is never touched and production-preflight.yml stays
+# read-only.
+#
+# Repeat deploys need mode "upgrade" plus a verified staging backup
+# (deploy requires --backup in upgrade mode). Until that path is proven,
+# this workflow covers the first (initial) staging deploy only and must
+# not gain an automatic trigger.
+name: Staging deploy
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy-staging:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: staging
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      STAGING_DEPLOYMENT_MANIFEST_JSON: ${{ secrets.STAGING_DEPLOYMENT_MANIFEST_JSON }}
+      STAGING_DEPLOYMENT_SECRETS_JSON: ${{ secrets.STAGING_DEPLOYMENT_SECRETS_JSON }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Materialize staging manifest and secrets outside the repository
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$STAGING_DEPLOYMENT_MANIFEST_JSON"
+          test -n "$STAGING_DEPLOYMENT_SECRETS_JSON"
+          node -e 'const value = JSON.parse(process.env.STAGING_DEPLOYMENT_MANIFEST_JSON); if (value.accountId !== process.env.CLOUDFLARE_ACCOUNT_ID) throw new Error("staging manifest accountId does not match the protected account"); if (value.environment !== "staging") throw new Error("staging manifest environment must be staging")'
+          printf '%s' "$STAGING_DEPLOYMENT_MANIFEST_JSON" > "$RUNNER_TEMP/cf-webmail-staging-deployment.json"
+          printf '%s' "$STAGING_DEPLOYMENT_SECRETS_JSON" > "$RUNNER_TEMP/cf-webmail-staging-secrets.json"
+          chmod 600 "$RUNNER_TEMP/cf-webmail-staging-secrets.json"
+      - name: Generate and verify immutable stage
+        run: |
+          npm run deploy -- plan \
+            --manifest "$RUNNER_TEMP/cf-webmail-staging-deployment.json" \
+            --stage "$RUNNER_TEMP/cf-webmail-stage-staging"
+          npm run deploy -- verify --stage "$RUNNER_TEMP/cf-webmail-stage-staging"
+      - name: Preflight staging without mutation
+        run: npm run deploy -- preflight --stage "$RUNNER_TEMP/cf-webmail-stage-staging"
+      - name: Deploy to staging
+        # First deploy only: staging manifest mode must be "initial" and the
+        # staging D1 must be empty. Repeat deploys need mode "upgrade" and
+        # a verified staging backup passed with --backup.
+        run: |
+          npm run deploy -- deploy --stage "$RUNNER_TEMP/cf-webmail-stage-staging" \
+            --secrets-file "$RUNNER_TEMP/cf-webmail-staging-secrets.json" --yes
+      - name: Postflight staging
+        run: npm run deploy -- postflight --stage "$RUNNER_TEMP/cf-webmail-stage-staging"
+      - name: Preserve staging deploy evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: staging-deploy-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/cf-webmail-stage-staging/preflight.json
+            ${{ runner.temp }}/cf-webmail-stage-staging/deploy-result.json
+            ${{ runner.temp }}/cf-webmail-stage-staging/postflight.json
+            ${{ runner.temp }}/cf-webmail-stage-staging/rollback-plan.json
+          if-no-files-found: error
+          retention-days: 14

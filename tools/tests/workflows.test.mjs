@@ -27,4 +27,21 @@ describe('GitHub workflow safety boundaries', () => {
     assert.doesNotMatch(workflow, /npm run deploy -- deploy/u);
     assert.doesNotMatch(workflow, /npm run backup/u);
   });
+
+  it('deploys only to staging, manually, with staging-scoped secrets', async () => {
+    const workflow = await readFile('.github/workflows/staging-deploy.yml', 'utf8');
+    assert.match(workflow, /workflow_dispatch:/u);
+    assert.doesNotMatch(workflow, /^\s+push:/mu);
+    assert.match(workflow, /environment: staging/u);
+    assert.doesNotMatch(workflow, /environment: production/u);
+    assert.match(workflow, /STAGING_DEPLOYMENT_MANIFEST_JSON:.*secrets\.STAGING_DEPLOYMENT_MANIFEST_JSON/u);
+    assert.match(workflow, /STAGING_DEPLOYMENT_SECRETS_JSON:.*secrets\.STAGING_DEPLOYMENT_SECRETS_JSON/u);
+    assert.doesNotMatch(workflow, /secrets\.DEPLOYMENT_MANIFEST_JSON/u);
+    assert.match(workflow, /staging manifest environment must be staging/u);
+    assert.match(workflow, /npm run deploy -- plan/u);
+    assert.match(workflow, /npm run deploy -- verify/u);
+    assert.match(workflow, /npm run deploy -- preflight/u);
+    assert.match(workflow, /npm run deploy -- deploy/u);
+    assert.match(workflow, /npm run deploy -- postflight/u);
+  });
 });
