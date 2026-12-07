@@ -5,9 +5,14 @@ export function verifyQueueTopology(output, role, deployment) {
     throw new Error(`Queue lookup did not confirm ${expectedName}`);
   }
   if (deployment.mode === 'initial') {
-    if (topology.producers.length > 0 || topology.consumers.length > 0) {
-      throw new Error(`initial deployment Queue ${expectedName} is already bound to a Worker`);
-    }
+    // A retry after a partially completed initial deploy finds the
+    // queues already bound to this deployment's own Workers. Allow
+    // exactly those bindings; anything else still fails closed, so a
+    // queue owned by another Worker (for example the archived one)
+    // is still rejected.
+    const allowed = allowedWorkers(role, deployment.workers);
+    rejectUnexpected(topology.producers, allowed.producers, expectedName, 'producer');
+    rejectUnexpected(topology.consumers, allowed.consumers, expectedName, 'consumer');
     return topology;
   }
 

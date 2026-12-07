@@ -208,11 +208,29 @@ describe('review-first deployment stage', () => {
     const output = queueInfo('cf-webmail-v2-inbound', ['cf-webmail-starter'], ['cf-webmail-starter']);
     assert.throws(
       () => verifyQueueTopology(output, 'inbound', MANIFEST),
-      /already bound/u,
+      /unexpected producer Worker/u,
     );
     assert.throws(
       () => verifyQueueTopology(output, 'inbound', { ...MANIFEST, mode: 'upgrade' }),
       /unexpected producer Worker/u,
+    );
+  });
+
+  it('lets an initial retry keep bindings to its own Workers', () => {
+    const own = queueInfo(
+      'cf-webmail-v2-inbound',
+      ['cf-webmail-ingest', 'cf-webmail-jobs'],
+      ['cf-webmail-jobs'],
+    );
+    assert.doesNotThrow(() => verifyQueueTopology(own, 'inbound', MANIFEST));
+    const foreign = queueInfo(
+      'cf-webmail-v2-inbound',
+      ['cf-webmail-ingest', 'cf-webmail-jobs'],
+      ['cf-webmail-starter'],
+    );
+    assert.throws(
+      () => verifyQueueTopology(foreign, 'inbound', MANIFEST),
+      /unexpected consumer Worker/u,
     );
   });
 
