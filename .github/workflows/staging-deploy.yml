@@ -7,6 +7,11 @@
 # (deploy requires --backup in upgrade mode). Until that path is proven,
 # this workflow covers the first (initial) staging deploy only and must
 # not gain an automatic trigger.
+#
+# Postflight checks GET /healthz behind Access, so it needs the Access
+# service token (CF_ACCESS_CLIENT_ID / CF_ACCESS_CLIENT_SECRET) as
+# environment secrets. Without it the health check hits the login
+# redirect (302) and postflight fails.
 name: Staging deploy
 
 on:
@@ -29,6 +34,8 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       STAGING_DEPLOYMENT_MANIFEST_JSON: ${{ secrets.STAGING_DEPLOYMENT_MANIFEST_JSON }}
       STAGING_DEPLOYMENT_SECRETS_JSON: ${{ secrets.STAGING_DEPLOYMENT_SECRETS_JSON }}
+      CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+      CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
@@ -48,6 +55,8 @@ jobs:
           test -n "$CLOUDFLARE_API_TOKEN"
           test -n "$STAGING_DEPLOYMENT_MANIFEST_JSON"
           test -n "$STAGING_DEPLOYMENT_SECRETS_JSON"
+          test -n "$CF_ACCESS_CLIENT_ID"
+          test -n "$CF_ACCESS_CLIENT_SECRET"
           node -e 'const value = JSON.parse(process.env.STAGING_DEPLOYMENT_MANIFEST_JSON); if (value.accountId !== process.env.CLOUDFLARE_ACCOUNT_ID) throw new Error("staging manifest accountId does not match the protected account"); if (value.environment !== "staging") throw new Error("staging manifest environment must be staging")'
           printf '%s' "$STAGING_DEPLOYMENT_MANIFEST_JSON" > "$RUNNER_TEMP/cf-webmail-staging-deployment.json"
           printf '%s' "$STAGING_DEPLOYMENT_SECRETS_JSON" > "$RUNNER_TEMP/cf-webmail-staging-secrets.json"

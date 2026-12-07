@@ -43,5 +43,7 @@ describe('GitHub workflow safety boundaries', () => {
     assert.match(workflow, /npm run deploy -- preflight/u);
     assert.match(workflow, /npm run deploy -- deploy/u);
     assert.match(workflow, /npm run deploy -- postflight/u);
+    assert.match(workflow, /CF_ACCESS_CLIENT_ID:.*secrets\.CF_ACCESS_CLIENT_ID/u);
+    assert.match(workflow, /CF_ACCESS_CLIENT_SECRET:.*secrets\.CF_ACCESS_CLIENT_SECRET/u);
   });
 });
