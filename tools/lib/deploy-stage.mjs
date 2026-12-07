@@ -117,6 +117,15 @@ function generateConfig(app, base, deployment, sourceDirectory, targetDirectory)
   } else {
     delete config.routes;
   }
+  if (app === 'jobs') {
+    config.vars = {
+      ...config.vars,
+      QUEUE_INBOUND_NAME: deployment.resources.queues.inbound,
+      QUEUE_INBOUND_DLQ_NAME: deployment.resources.queues.inboundDlq,
+      QUEUE_OUTBOUND_NAME: deployment.resources.queues.outbound,
+      QUEUE_OUTBOUND_DLQ_NAME: deployment.resources.queues.outboundDlq,
+    };
+  }
   assertGeneratedConfig(app, config, deployment);
   return config;
 }
@@ -180,6 +189,15 @@ function assertGeneratedConfig(app, config, deployment) {
   if (app === 'jobs') {
     if (JSON.stringify(config.secrets?.required) !== JSON.stringify(['SMTP2GO_API_KEY'])) {
       throw new Error('jobs must require the SMTP2GO_API_KEY secret');
+    }
+    const expectedVars = {
+      QUEUE_INBOUND_NAME: deployment.resources.queues.inbound,
+      QUEUE_INBOUND_DLQ_NAME: deployment.resources.queues.inboundDlq,
+      QUEUE_OUTBOUND_NAME: deployment.resources.queues.outbound,
+      QUEUE_OUTBOUND_DLQ_NAME: deployment.resources.queues.outboundDlq,
+    };
+    for (const [key, value] of Object.entries(expectedVars)) {
+      if (config.vars?.[key] !== value) throw new Error(`jobs Queue name var ${key} mismatch`);
     }
     const expectedConsumers = [
       [deployment.resources.queues.inbound, deployment.resources.queues.inboundDlq],

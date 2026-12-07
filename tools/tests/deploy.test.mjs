@@ -85,6 +85,41 @@ describe('review-first deployment stage', () => {
     assert.equal(jobs.queues.consumers[3].queue, 'cf-webmail-v2-outbound-dlq');
     assert.equal(jobs.queues.producers[0].queue, 'cf-webmail-v2-inbound');
     assert.deepEqual(jobs.secrets.required, ['SMTP2GO_API_KEY']);
+    assert.equal(jobs.vars.QUEUE_INBOUND_NAME, 'cf-webmail-v2-inbound');
+    assert.equal(jobs.vars.QUEUE_INBOUND_DLQ_NAME, 'cf-webmail-v2-inbound-dlq');
+    assert.equal(jobs.vars.QUEUE_OUTBOUND_NAME, 'cf-webmail-v2-outbound');
+    assert.equal(jobs.vars.QUEUE_OUTBOUND_DLQ_NAME, 'cf-webmail-v2-outbound-dlq');
+  });
+
+  it('generates staging Queue names into the jobs Worker vars', async () => {
+    const staging = {
+      ...MANIFEST,
+      environment: 'staging',
+      hostname: 'staging.mail.example.com',
+      workers: {
+        web: 'cf-webmail-staging-web',
+        ingest: 'cf-webmail-staging-ingest',
+        jobs: 'cf-webmail-staging-jobs',
+      },
+      resources: {
+        d1: { name: 'cf-webmail-staging', id: D1_ID },
+        r2: { bucket: 'cf-webmail-staging-raw' },
+        queues: {
+          inbound: 'cf-webmail-staging-v2-inbound',
+          inboundDlq: 'cf-webmail-staging-v2-inbound-dlq',
+          outbound: 'cf-webmail-staging-v2-outbound',
+          outboundDlq: 'cf-webmail-staging-v2-outbound-dlq',
+        },
+      },
+    };
+    const { stage } = await stageFixture('generated-staging', staging);
+    const jobs = JSON.parse(await readFile(join(stage, 'configs/jobs.wrangler.json'), 'utf8'));
+    assert.equal(jobs.vars.QUEUE_INBOUND_NAME, 'cf-webmail-staging-v2-inbound');
+    assert.equal(jobs.vars.QUEUE_INBOUND_DLQ_NAME, 'cf-webmail-staging-v2-inbound-dlq');
+    assert.equal(jobs.vars.QUEUE_OUTBOUND_NAME, 'cf-webmail-staging-v2-outbound');
+    assert.equal(jobs.vars.QUEUE_OUTBOUND_DLQ_NAME, 'cf-webmail-staging-v2-outbound-dlq');
+    assert.equal(jobs.queues.consumers[0].queue, 'cf-webmail-staging-v2-inbound');
+    assert.equal(jobs.queues.consumers[2].queue, 'cf-webmail-staging-v2-inbound-dlq');
   });
 
   it('runs read-only checks before migrations and deploys in dependency order', async () => {

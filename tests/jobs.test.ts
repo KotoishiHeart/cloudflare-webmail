@@ -150,6 +150,44 @@ describe('Queue MIME persistence', () => {
     expect(result.explicitAcks).toEqual([]);
     expect(result.retryMessages).toEqual([{ msgId: 'queue-invalid' }]);
   });
+
+  it('routes a staging-named Queue batch through the manifest Queue names', async () => {
+    const raw = multipartEmail('staging');
+    const queued = await stageInbound(raw, '019c315c-1f20-7000-8000-000000000207');
+    const stagingEnv = {
+      ...env,
+      QUEUE_INBOUND_NAME: 'cf-webmail-staging-v2-inbound',
+      QUEUE_INBOUND_DLQ_NAME: 'cf-webmail-staging-v2-inbound-dlq',
+      QUEUE_OUTBOUND_NAME: 'cf-webmail-staging-v2-outbound',
+      QUEUE_OUTBOUND_DLQ_NAME: 'cf-webmail-staging-v2-outbound-dlq',
+    } as unknown as typeof env;
+    const result = await dispatchQueue(
+      queued, 'queue-message-207', 1, 'cf-webmail-staging-v2-inbound', stagingEnv,
+    );
+    expect(result.explicitAcks).toContain('queue-message-207');
+    expect(result.retryMessages).toEqual([]);
+    const row = await env.DB.prepare(`
+      SELECT id, mailbox_id, status FROM messages WHERE id = ?
+    `).bind(queued.messageId).first<Record<string, string | null>>();
+    expect(row).toMatchObject({
+      id: queued.messageId,
+      mailbox_id: MAILBOX_ID,
+      status: 'ready',
+    });
+  });
+
+  it('does not process a batch from an unknown Queue', async () => {
+    const raw = multipartEmail('unknown-queue');
+    const queued = await stageInbound(raw, '019c315c-1f20-7000-8000-000000000208');
+    const result = await dispatchQueue(
+      queued, 'queue-message-208', 1, 'cf-webmail-unknown-v2-inbound',
+    );
+    expect(result.explicitAcks).toEqual([]);
+    const row = await env.DB.prepare(`
+      SELECT id FROM messages WHERE id = ?
+    `).bind(queued.messageId).first<{ id: string }>();
+    expect(row).toBeNull();
+  });
 });
 
 async function stageInbound(raw: string, messageId: string): Promise<InboundQueueMessage> {
@@ -172,15 +210,17 @@ async function dispatchQueue(
   body: unknown,
   queueId: string,
   attempts = 1,
+  queueName = 'cf-webmail-v2-inbound',
+  queueEnv: typeof env = env,
 ) {
-  const batch = createMessageBatch('cf-webmail-v2-inbound', [{
+  const batch = createMessageBatch(queueName, [{
     id: queueId,
     timestamp: new Date(NOW),
     attempts,
     body,
   }]);
   const ctx = createExecutionContext();
-  await jobsWorker.queue(batch, env);
+  await jobsWorker.queue(batch, queueEnv);
   return getQueueResult(batch, ctx);
 }
 

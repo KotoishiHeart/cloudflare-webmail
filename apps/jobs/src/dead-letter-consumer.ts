@@ -1,6 +1,4 @@
 import {
-  INBOUND_DEAD_LETTER_QUEUE_NAME,
-  OUTBOUND_DEAD_LETTER_QUEUE_NAME,
   parseInboundQueueMessage,
   parseOutboundQueueMessage,
 } from '@cf-webmail/contracts';
@@ -10,6 +8,7 @@ import {
   type DeadLetterSource,
 } from '@cf-webmail/database';
 import { queueRetryDelay } from './queue-retry.js';
+import { resolveJobsQueueNames, type JobsQueueNames } from './queue-names.js';
 
 export type DeadLetterQueueItem = Pick<
   Message<unknown>,
@@ -27,8 +26,9 @@ export async function handleDeadLetterBatch(
   messages: readonly DeadLetterQueueItem[],
   db: D1Database,
   now: number,
+  names: JobsQueueNames = resolveJobsQueueNames({}),
 ): Promise<DeadLetterBatchResult> {
-  const source = sourceForQueue(queueName);
+  const source = sourceForQueue(queueName, names);
   const result: DeadLetterBatchResult = { acknowledged: 0, retried: 0, invalid: 0 };
   for (const message of messages) {
     try {
@@ -72,9 +72,9 @@ export async function handleDeadLetterBatch(
   return result;
 }
 
-function sourceForQueue(queueName: string): DeadLetterSource {
-  if (queueName === INBOUND_DEAD_LETTER_QUEUE_NAME) return 'inbound';
-  if (queueName === OUTBOUND_DEAD_LETTER_QUEUE_NAME) return 'outbound';
+function sourceForQueue(queueName: string, names: JobsQueueNames): DeadLetterSource {
+  if (queueName === names.inboundDlq) return 'inbound';
+  if (queueName === names.outboundDlq) return 'outbound';
   throw new Error(`unsupported dead-letter queue: ${queueName}`);
 }
 

@@ -20,6 +20,12 @@
   "secrets": {
     "required": ["SMTP2GO_API_KEY"]
   },
+  "vars": {
+    "QUEUE_INBOUND_NAME": "cf-webmail-v2-inbound",
+    "QUEUE_INBOUND_DLQ_NAME": "cf-webmail-v2-inbound-dlq",
+    "QUEUE_OUTBOUND_NAME": "cf-webmail-v2-outbound",
+    "QUEUE_OUTBOUND_DLQ_NAME": "cf-webmail-v2-outbound-dlq"
+  },
   "queues": {
     "producers": [
       {

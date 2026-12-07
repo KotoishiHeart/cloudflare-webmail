@@ -58,6 +58,25 @@ describe('Queue recovery ledger', () => {
     expect(row?.status).toBe('enqueued');
   });
 
+  it('persists DLQ payloads for a staging-named dead-letter Queue', async () => {
+    const payload = inboundPayload('019c315c-1f20-7000-8000-000000000705');
+    const queued = queueItem('dead-letter-staging-1', payload);
+    const result = await handleDeadLetterBatch(
+      'cf-webmail-staging-v2-inbound-dlq',
+      [queued.item],
+      env.DB,
+      NOW,
+      {
+        inbound: 'cf-webmail-staging-v2-inbound',
+        inboundDlq: 'cf-webmail-staging-v2-inbound-dlq',
+        outbound: 'cf-webmail-staging-v2-outbound',
+        outboundDlq: 'cf-webmail-staging-v2-outbound-dlq',
+      },
+    );
+    expect(result).toEqual({ acknowledged: 1, retried: 0, invalid: 0 });
+    expect(queued.ack).toHaveBeenCalledOnce();
+  });
+
   it('persists DLQ payloads idempotently before acknowledgement', async () => {
     const payload = inboundPayload('019c315c-1f20-7000-8000-000000000704');
     const first = queueItem('dead-letter-source-1', payload);

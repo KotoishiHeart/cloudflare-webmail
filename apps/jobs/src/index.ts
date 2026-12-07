@@ -1,15 +1,10 @@
-import {
-  INBOUND_DEAD_LETTER_QUEUE_NAME,
-  INBOUND_QUEUE_NAME,
-  OUTBOUND_DEAD_LETTER_QUEUE_NAME,
-  OUTBOUND_QUEUE_NAME,
-} from '@cf-webmail/contracts';
 import { handleDeadLetterBatch } from './dead-letter-consumer.js';
 import { recoverRequestedDeadLetters } from './dead-letter-recovery.js';
 import { handleInboundBatch } from './inbound-consumer.js';
 import { recoverInboundHandoffs } from './inbound-recovery.js';
 import { handleOutboundBatch } from './outbound-consumer.js';
 import { recoverOutboundDeliveries } from './outbound-recovery.js';
+import { resolveJobsQueueNames } from './queue-names.js';
 import { reconcileInboundStaging } from './staging-reconciliation.js';
 import { auditCanonicalStorage } from './storage-audit.js';
 import { processApprovedRetentionRuns } from './retention-runner.js';
@@ -30,14 +25,15 @@ type MaintenanceTask = typeof MAINTENANCE_TASKS[number];
 
 export default {
   async queue(batch: MessageBatch<unknown>, env: JobsEnv): Promise<void> {
+    const names = resolveJobsQueueNames(env);
     if (
-      batch.queue === INBOUND_DEAD_LETTER_QUEUE_NAME
-      || batch.queue === OUTBOUND_DEAD_LETTER_QUEUE_NAME
+      batch.queue === names.inboundDlq
+      || batch.queue === names.outboundDlq
     ) {
-      await handleDeadLetterBatch(batch.queue, batch.messages, env.DB, Date.now());
+      await handleDeadLetterBatch(batch.queue, batch.messages, env.DB, Date.now(), names);
       return;
     }
-    if (batch.queue === INBOUND_QUEUE_NAME) {
+    if (batch.queue === names.inbound) {
       await handleInboundBatch(batch.messages, {
         db: env.DB,
         rawEmails: env.RAW_EMAILS,
@@ -45,7 +41,7 @@ export default {
       });
       return;
     }
-    if (batch.queue === OUTBOUND_QUEUE_NAME) {
+    if (batch.queue === names.outbound) {
       await handleOutboundBatch(batch.messages, {
         db: env.DB,
         rawEmails: env.RAW_EMAILS,
@@ -54,6 +50,7 @@ export default {
       });
       return;
     }
+    console.error(JSON.stringify({ event: 'queue.unknown', queue: batch.queue }));
     batch.retryAll({ delaySeconds: 0 });
   },
 
