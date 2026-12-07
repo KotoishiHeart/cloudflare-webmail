@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { validateProvisionManifest } from '../lib/ops-manifest.mjs';
-import { runOpsCli } from '../lib/ops-cli.mjs';
+import { STATUS_SQL, runOpsCli } from '../lib/ops-cli.mjs';
 import {
   renderProvisionSql,
   renderRetryDeadLetterSql,
@@ -182,6 +182,82 @@ describe('operations mutations', () => {
       'retry-dead-letter', '--dead-letter-id', id, '--remote', '--yes',
     ], fakeIo(calls));
     assert.match(calls[0].args[calls[0].args.indexOf('--command') + 1], /retry_requested/u);
+  });
+});
+
+describe('operations status', () => {
+  it('counts all metrics without a compound SELECT (D1 error 7500)', async () => {
+    assert.doesNotMatch(STATUS_SQL, /UNION/iu);
+    const database = new DatabaseSync(':memory:');
+    try {
+      database.exec('PRAGMA foreign_keys = ON;');
+      for (const name of (await readdir('migrations')).filter((item) => item.endsWith('.sql')).sort()) {
+        database.exec(await readFile(`migrations/${name}`, 'utf8'));
+      }
+      const run = () => ({ ...database.prepare(STATUS_SQL).get() });
+      assert.deepEqual(run(), {
+        users: 0,
+        mailboxes: 0,
+        messages_inbound: 0,
+        messages_outbound: 0,
+        outbound_queued: 0,
+        outbound_sending: 0,
+        outbound_sent: 0,
+        outbound_failed: 0,
+        inbound_handoff_staged: 0,
+        inbound_handoff_queue_failed: 0,
+        inbound_handoff_dead_letter: 0,
+        inbound_staging_cleanup_pending: 0,
+        dead_letter_pending: 0,
+        dead_letter_retry_requested: 0,
+        dead_letter_requeued: 0,
+        storage_issues_open: 0,
+      });
+      database.prepare(`
+        INSERT INTO users (id, email, created_at, updated_at)
+        VALUES ('${USER_ID}', 'owner@example.com', 1000, 1000)
+      `).run();
+      database.prepare(`
+        INSERT INTO mailboxes (id, display_name, created_at, updated_at)
+        VALUES ('${MAILBOX_ID}', 'Test', 1000, 1000)
+      `).run();
+      database.prepare(`
+        INSERT INTO messages
+          (id, mailbox_id, direction, status, delivered_to, received_at,
+           raw_key, raw_sha256, raw_etag, raw_size, created_at, updated_at)
+        VALUES ('msg-1', '${MAILBOX_ID}', 'inbound', 'ready', 'test@example.com', 1000,
+          'raw/one.eml', '${'a'.repeat(64)}', 'etag', 100, 1000, 1000)
+      `).run();
+      database.prepare(`
+        INSERT INTO inbound_handoffs
+          (message_id, mailbox_id, raw_key, queue_payload, status, received_at, created_at, updated_at)
+        VALUES ('handoff-1', '${MAILBOX_ID}', 'raw/one.eml', '{}', 'staged', 1000, 1000, 1000)
+      `).run();
+      database.prepare(`
+        INSERT INTO inbound_handoffs
+          (message_id, mailbox_id, raw_key, queue_payload, status, staging_deleted,
+           received_at, created_at, updated_at)
+        VALUES ('handoff-2', '${MAILBOX_ID}', 'raw/two.eml', '{}', 'stored', 0, 1000, 1000, 1000)
+      `).run();
+      database.prepare(`
+        INSERT INTO queue_dead_letters
+          (id, source_queue, dead_letter_queue, source_message_id, payload_json,
+           payload_sha256, payload_valid, status, first_seen_at, last_seen_at)
+        VALUES ('${'a'.repeat(64)}', 'inbound', 'dlq', 'handoff-1', '{}',
+          '${'b'.repeat(64)}', 1, 'pending', 1000, 1000)
+      `).run();
+      const counts = run();
+      assert.equal(counts.users, 1);
+      assert.equal(counts.mailboxes, 1);
+      assert.equal(counts.messages_inbound, 1);
+      assert.equal(counts.inbound_handoff_staged, 1);
+      assert.equal(counts.inbound_staging_cleanup_pending, 1);
+      assert.equal(counts.dead_letter_pending, 1);
+      assert.equal(counts.messages_outbound, 0);
+      assert.equal(counts.storage_issues_open, 0);
+    } finally {
+      database.close();
+    }
   });
 });
 

@@ -8,25 +8,29 @@ import {
   renderRetryOutboundSql,
 } from './ops-sql.mjs';
 
-const STATUS_SQL = `
-  SELECT 'users' AS metric, COUNT(*) AS value FROM users
-  UNION ALL SELECT 'mailboxes', COUNT(*) FROM mailboxes
-  UNION ALL SELECT 'messages_inbound', COUNT(*) FROM messages WHERE direction = 'inbound'
-  UNION ALL SELECT 'messages_outbound', COUNT(*) FROM messages WHERE direction = 'outbound'
-  UNION ALL SELECT 'outbound_queued', COUNT(*) FROM outbound_deliveries WHERE status = 'queued'
-  UNION ALL SELECT 'outbound_sending', COUNT(*) FROM outbound_deliveries WHERE status = 'sending'
-  UNION ALL SELECT 'outbound_sent', COUNT(*) FROM outbound_deliveries WHERE status = 'sent'
-  UNION ALL SELECT 'outbound_failed', COUNT(*) FROM outbound_deliveries WHERE status = 'failed'
-  UNION ALL SELECT 'inbound_handoff_staged', COUNT(*) FROM inbound_handoffs WHERE status = 'staged'
-  UNION ALL SELECT 'inbound_handoff_queue_failed', COUNT(*) FROM inbound_handoffs WHERE status = 'queue_failed'
-  UNION ALL SELECT 'inbound_handoff_dead_letter', COUNT(*) FROM inbound_handoffs WHERE status = 'dead_letter'
-  UNION ALL SELECT 'inbound_staging_cleanup_pending', COUNT(*) FROM inbound_handoffs
-    WHERE status = 'stored' AND staging_deleted = 0
-  UNION ALL SELECT 'dead_letter_pending', COUNT(*) FROM queue_dead_letters WHERE status = 'pending'
-  UNION ALL SELECT 'dead_letter_retry_requested', COUNT(*) FROM queue_dead_letters
-    WHERE status = 'retry_requested'
-  UNION ALL SELECT 'dead_letter_requeued', COUNT(*) FROM queue_dead_letters WHERE status = 'requeued'
-  UNION ALL SELECT 'storage_issues_open', COUNT(*) FROM storage_issues WHERE status = 'open'
+// D1 rejects compound SELECTs with many UNION ALL terms (error 7500,
+// "too many terms in compound SELECT"): the previous 16-term UNION ALL
+// status query failed on remote D1. A single SELECT with scalar
+// subqueries returns the same 16 counts in one row, with no compound
+// SELECT at all, so the term limit cannot apply.
+export const STATUS_SQL = `
+  SELECT
+    (SELECT COUNT(*) FROM users) AS users,
+    (SELECT COUNT(*) FROM mailboxes) AS mailboxes,
+    (SELECT COUNT(*) FROM messages WHERE direction = 'inbound') AS messages_inbound,
+    (SELECT COUNT(*) FROM messages WHERE direction = 'outbound') AS messages_outbound,
+    (SELECT COUNT(*) FROM outbound_deliveries WHERE status = 'queued') AS outbound_queued,
+    (SELECT COUNT(*) FROM outbound_deliveries WHERE status = 'sending') AS outbound_sending,
+    (SELECT COUNT(*) FROM outbound_deliveries WHERE status = 'sent') AS outbound_sent,
+    (SELECT COUNT(*) FROM outbound_deliveries WHERE status = 'failed') AS outbound_failed,
+    (SELECT COUNT(*) FROM inbound_handoffs WHERE status = 'staged') AS inbound_handoff_staged,
+    (SELECT COUNT(*) FROM inbound_handoffs WHERE status = 'queue_failed') AS inbound_handoff_queue_failed,
+    (SELECT COUNT(*) FROM inbound_handoffs WHERE status = 'dead_letter') AS inbound_handoff_dead_letter,
+    (SELECT COUNT(*) FROM inbound_handoffs WHERE status = 'stored' AND staging_deleted = 0) AS inbound_staging_cleanup_pending,
+    (SELECT COUNT(*) FROM queue_dead_letters WHERE status = 'pending') AS dead_letter_pending,
+    (SELECT COUNT(*) FROM queue_dead_letters WHERE status = 'retry_requested') AS dead_letter_retry_requested,
+    (SELECT COUNT(*) FROM queue_dead_letters WHERE status = 'requeued') AS dead_letter_requeued,
+    (SELECT COUNT(*) FROM storage_issues WHERE status = 'open') AS storage_issues_open
 `;
 
 const STORAGE_ISSUES_SQL = `
