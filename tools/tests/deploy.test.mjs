@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { assertBackupTarget } from '../lib/deploy-cli.mjs';
 import { verifyAccessBoundary } from '../lib/deploy-access-boundary.mjs';
 import { runDeployApply, runDeployPreflight } from '../lib/deploy-cloudflare.mjs';
+import { checkEmailRouting, zoneCandidates } from '../lib/deploy-email-routing.mjs';
 import { verifyQueueTopology } from '../lib/deploy-queue-topology.mjs';
 import {
   createRollbackPlan,
@@ -128,6 +129,43 @@ describe('review-first deployment stage', () => {
     );
     assert.match(mutationCalls[2].join(' '), /ingest\.wrangler\.json/u);
     assert.match(mutationCalls[3].join(' '), /web\.wrangler\.json/u);
+  });
+
+  it('walks routing subdomains up to their zone', () => {
+    assert.deepEqual(zoneCandidates('staging.webmail.danceylove.net'), [
+      'staging.webmail.danceylove.net',
+      'webmail.danceylove.net',
+      'danceylove.net',
+    ]);
+    assert.deepEqual(zoneCandidates('example.com'), ['example.com']);
+    assert.deepEqual(zoneCandidates('single'), []);
+    assert.equal(typeof checkEmailRouting, 'function');
+  });
+
+  it('resolves a routing subdomain to its Cloudflare zone', async () => {
+    const { stage, plan } = await stageFixture('subdomain-routing', {
+      ...MANIFEST,
+      email: { ...MANIFEST.email, routingDomains: ['sub.mail.example.com'] },
+    });
+    const calls = [];
+    const report = await runDeployPreflight(stage, plan, {}, fakeRunner(calls, 0));
+    assert.ok(report.checks.includes('email-routing:sub.mail.example.com'));
+    const routingCalls = calls.filter(
+      (args) => args.includes('routing') && args.includes('settings'),
+    );
+    assert.deepEqual(
+      routingCalls.map((args) => args[args.indexOf('settings') + 1]),
+      ['sub.mail.example.com', 'mail.example.com', 'example.com'],
+    );
+  });
+
+  it('fails closed when no Cloudflare zone answers for a routing domain', async () => {
+    const { stage, plan } = await stageFixture('no-zone-routing');
+    const calls = [];
+    await assert.rejects(
+      runDeployPreflight(stage, plan, {}, fakeRunner(calls, 0, 'none.example')),
+      /email-routing:example\.com/u,
+    );
   });
 
   it('rejects nonempty initial targets, altered stages, and wrong backups', async () => {
@@ -292,7 +330,7 @@ function versionRunner(calls) {
   };
 }
 
-function fakeRunner(calls, tableCount) {
+function fakeRunner(calls, tableCount, routingZone = 'example.com') {
   return {
     fetch: async () => accessResponse(),
     spawn: (_command, args) => {
@@ -314,7 +352,15 @@ function fakeRunner(calls, tableCount) {
         return { status: 0, stdout: JSON.stringify([{ results: [{ table_count: tableCount }] }]), stderr: '' };
       }
       if (args.includes('routing') && args.includes('settings')) {
-        return { status: 0, stdout: 'Email Routing for example.com:\n  Enabled:  true\n', stderr: '' };
+        const domain = args[args.indexOf('settings') + 1];
+        if (domain === routingZone) {
+          return { status: 0, stdout: `Email Routing for ${domain}:\n  Enabled:  true\n`, stderr: '' };
+        }
+        return {
+          status: 1,
+          stdout: '',
+          stderr: `Could not find zone for \`${domain}\`. Make sure the domain exists in your account.`,
+        };
       }
       return { status: 0, stdout: 'ok', stderr: '' };
     },

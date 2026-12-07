@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { verifyAccessBoundary } from './deploy-access-boundary.mjs';
+import { checkEmailRouting } from './deploy-email-routing.mjs';
 import { verifyQueueTopology } from './deploy-queue-topology.mjs';
 
 const EMPTY_DATABASE_SQL = `
@@ -46,12 +47,8 @@ export async function runDeployPreflight(stage, plan, options = {}, runner = def
   }
   checks.push(`outbound-provider:${plan.deployment.email.outboundProvider}`);
   for (const domain of plan.deployment.email.routingDomains) {
-    const output = check(
-      runner,
-      ['email', 'routing', 'settings', domain, '--config', ingestConfig],
-      options,
-      checks,
-      `email-routing:${domain}`,
+    const output = checkEmailRouting(
+      runner, domain, ingestConfig, options, checks, spawn, failure,
     );
     if (!/^\s*Enabled:\s+true\s*$/imu.test(output)) {
       throw new Error(`Email Routing is not enabled for ${domain}`);
