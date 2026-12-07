@@ -43,6 +43,13 @@ describe('GitHub workflow safety boundaries', () => {
     assert.match(workflow, /npm run deploy -- preflight/u);
     assert.match(workflow, /npm run deploy -- deploy/u);
     assert.match(workflow, /npm run deploy -- postflight/u);
+    assert.match(workflow, /npm run backup -- create --output/u);
+    assert.match(workflow, /--database cf-webmail-staging --bucket cf-webmail-staging-raw/u);
+    assert.match(workflow, /npm run backup -- verify --backup/u);
+    assert.match(workflow, /if: env\.STAGING_MODE == 'upgrade'/u);
+    assert.match(workflow, /--backup "\$RUNNER_TEMP\/cf-webmail-backup-staging"/u);
+    const artifactSection = workflow.slice(workflow.indexOf('Preserve staging deploy evidence'));
+    assert.doesNotMatch(artifactSection, /backup/u);
     assert.match(workflow, /CF_ACCESS_CLIENT_ID:.*secrets\.CF_ACCESS_CLIENT_ID/u);
     assert.match(workflow, /CF_ACCESS_CLIENT_SECRET:.*secrets\.CF_ACCESS_CLIENT_SECRET/u);
   });

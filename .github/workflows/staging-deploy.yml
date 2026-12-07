@@ -1,11 +1,13 @@
-# Phase 1 staging deploy for cloudflare-webmail (manual trigger only).
+# Staging deploy for cloudflare-webmail (manual trigger only).
 # Deploys only to the staging resources named in the staging manifest
 # secret; production is never touched and production-preflight.yml stays
 # read-only.
 #
-# Repeat deploys need mode "upgrade" plus a verified staging backup
-# (deploy requires --backup in upgrade mode). Until that path is proven,
-# this workflow covers the first (initial) staging deploy only and must
+# The manifest mode selects the path: "initial" for the first deploy
+# (empty staging D1), "upgrade" for every later deploy. An upgrade
+# creates a verified staging backup in $RUNNER_TEMP first and passes it
+# to deploy with --backup; the backup is never uploaded as an artifact.
+# Until the upgrade path is proven in a real run, this workflow must
 # not gain an automatic trigger.
 #
 # Postflight checks GET /healthz behind Access, so it needs the Access
@@ -57,7 +59,7 @@ jobs:
           test -n "$STAGING_DEPLOYMENT_SECRETS_JSON"
           test -n "$CF_ACCESS_CLIENT_ID"
           test -n "$CF_ACCESS_CLIENT_SECRET"
-          node -e 'const value = JSON.parse(process.env.STAGING_DEPLOYMENT_MANIFEST_JSON); if (value.accountId !== process.env.CLOUDFLARE_ACCOUNT_ID) throw new Error("staging manifest accountId does not match the protected account"); if (value.environment !== "staging") throw new Error("staging manifest environment must be staging")'
+          node -e 'const value = JSON.parse(process.env.STAGING_DEPLOYMENT_MANIFEST_JSON); if (value.accountId !== process.env.CLOUDFLARE_ACCOUNT_ID) throw new Error("staging manifest accountId does not match the protected account"); if (value.environment !== "staging") throw new Error("staging manifest environment must be staging"); if (value.mode !== "initial" && value.mode !== "upgrade") throw new Error("staging manifest mode must be initial or upgrade"); console.log(`STAGING_MODE=${value.mode}`)' >> "$GITHUB_ENV"
           printf '%s' "$STAGING_DEPLOYMENT_MANIFEST_JSON" > "$RUNNER_TEMP/cf-webmail-staging-deployment.json"
           printf '%s' "$STAGING_DEPLOYMENT_SECRETS_JSON" > "$RUNNER_TEMP/cf-webmail-staging-secrets.json"
           chmod 600 "$RUNNER_TEMP/cf-webmail-staging-secrets.json"
@@ -69,13 +71,31 @@ jobs:
           npm run deploy -- verify --stage "$RUNNER_TEMP/cf-webmail-stage-staging"
       - name: Preflight staging without mutation
         run: npm run deploy -- preflight --stage "$RUNNER_TEMP/cf-webmail-stage-staging"
-      - name: Deploy to staging
-        # First deploy only: staging manifest mode must be "initial" and the
-        # staging D1 must be empty. Repeat deploys need mode "upgrade" and
-        # a verified staging backup passed with --backup.
+      - name: Back up staging before upgrade
+        if: env.STAGING_MODE == 'upgrade'
+        # The backup stays in $RUNNER_TEMP and is never uploaded as an
+        # artifact. It must use the stage web config so deploy accepts
+        # it as the backup for this deployment target.
         run: |
-          npm run deploy -- deploy --stage "$RUNNER_TEMP/cf-webmail-stage-staging" \
-            --secrets-file "$RUNNER_TEMP/cf-webmail-staging-secrets.json" --yes
+          npm run backup -- create --output "$RUNNER_TEMP/cf-webmail-backup-staging" \
+            --remote --database cf-webmail-staging --bucket cf-webmail-staging-raw \
+            --config "$RUNNER_TEMP/cf-webmail-stage-staging/configs/web.wrangler.json"
+      - name: Verify staging backup
+        if: env.STAGING_MODE == 'upgrade'
+        run: npm run backup -- verify --backup "$RUNNER_TEMP/cf-webmail-backup-staging"
+      - name: Deploy to staging
+        # The manifest mode selects the path: "initial" deploys without
+        # a backup, "upgrade" deploys with the verified backup above.
+        shell: bash
+        run: |
+          if [ "${STAGING_MODE:-initial}" = "upgrade" ]; then
+            npm run deploy -- deploy --stage "$RUNNER_TEMP/cf-webmail-stage-staging" \
+              --secrets-file "$RUNNER_TEMP/cf-webmail-staging-secrets.json" --yes \
+              --backup "$RUNNER_TEMP/cf-webmail-backup-staging"
+          else
+            npm run deploy -- deploy --stage "$RUNNER_TEMP/cf-webmail-stage-staging" \
+              --secrets-file "$RUNNER_TEMP/cf-webmail-staging-secrets.json" --yes
+          fi
       - name: Postflight staging
         run: npm run deploy -- postflight --stage "$RUNNER_TEMP/cf-webmail-stage-staging"
       - name: Preserve staging deploy evidence
