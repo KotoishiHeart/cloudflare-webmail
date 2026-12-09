@@ -6,7 +6,7 @@ import {
 import {
   classifySpamMail,
   spamThresholdFor,
-  type SpamLlmCall,
+  type SpamDecisionCall,
 } from './spam-classifier.js';
 import { errorType } from './inbound-errors.js';
 
@@ -37,7 +37,7 @@ export type SpamClassificationResult = {
 // and an unclassified message is simply retried by the backfill later.
 export async function applySpamClassificationSafely(
   db: D1Database,
-  llm: SpamLlmCall | undefined,
+  llm: SpamDecisionCall | undefined,
   message: SpamMessageInput,
   now: number,
   source: 'inbound' | 'backfill',
@@ -54,12 +54,12 @@ export async function applySpamClassificationSafely(
       }, now);
       return { classified: true, markedSpam: false };
     }
-    const verdict = await classifySpamMail(llm, {
+    const score = await classifySpamMail(llm, {
       sender: message.sender,
       subject: message.subject,
       bodyText: message.bodyText,
     });
-    if (verdict === null) {
+    if (score === null) {
       console.log(JSON.stringify({
         event: 'spam.classify_unavailable',
         messageId: message.messageId,
@@ -67,18 +67,18 @@ export async function applySpamClassificationSafely(
       }));
       return { classified: false, markedSpam: false };
     }
-    const isSpam = verdict.score >= spamThresholdFor(source);
+    const isSpam = score >= spamThresholdFor(source);
     await applySpamVerdict(db, message.mailboxId, message.messageId, {
       isSpam,
-      score: verdict.score,
-      reason: verdict.reason,
+      score,
+      reason: '',
     }, now);
     console.log(JSON.stringify({
       event: 'spam.classified',
       messageId: message.messageId,
       source,
       isSpam,
-      score: verdict.score,
+      score,
     }));
     return { classified: true, markedSpam: isSpam };
   } catch (error) {
@@ -101,7 +101,7 @@ export type SpamBackfillResult = {
 export async function runSpamBackfill(
   db: D1Database,
   rawEmails: Pick<R2Bucket, 'get'>,
-  llm: SpamLlmCall | undefined,
+  llm: SpamDecisionCall | undefined,
   now: number,
 ): Promise<SpamBackfillResult> {
   const candidates = await findUnclassifiedInbound(

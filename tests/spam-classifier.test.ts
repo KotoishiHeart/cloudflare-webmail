@@ -2,28 +2,21 @@ import { describe, expect, it } from 'vitest';
 import {
   SPAM_BACKFILL_THRESHOLD,
   SPAM_INBOUND_THRESHOLD,
-  buildSpamPrompt,
+  buildSpamState,
   classifySpamMail,
-  parseSpamVerdict,
+  parseSpamProbability,
   spamThresholdFor,
 } from '../apps/jobs/src/spam-classifier.js';
 
 describe('spam classifier', () => {
-  it('parses a JSON verdict and rejects malformed replies', () => {
-    expect(parseSpamVerdict('{"spam": true, "score": 0.92, "reason": "フィッシングのため"}')).toEqual({
-      isSpam: true,
-      score: 0.92,
-      reason: 'フィッシングのため',
-    });
-    expect(parseSpamVerdict('判定結果:\n{"spam": false, "score": 0.05, "reason": "通常の連絡"}')).toEqual({
-      isSpam: false,
-      score: 0.05,
-      reason: '通常の連絡',
-    });
-    expect(parseSpamVerdict('not json')).toBeNull();
-    expect(parseSpamVerdict('{"spam": true, "score": 1.5, "reason": "x"}')).toBeNull();
-    expect(parseSpamVerdict('{"spam": "yes", "score": 0.9, "reason": "x"}')).toBeNull();
-    expect(parseSpamVerdict('{"spam": true, "score": 0.9}')).toBeNull();
+  it('reads the spam probability from a decision-model reply', () => {
+    expect(parseSpamProbability({ answers: { spam: 0.92 } })).toBe(0.92);
+    expect(parseSpamProbability({ answers: { spam: { probability: 0.31 } } })).toBe(0.31);
+    expect(parseSpamProbability({ answers: { spam: 1.5 } })).toBeNull();
+    expect(parseSpamProbability({ answers: { spam: 'high' } })).toBeNull();
+    expect(parseSpamProbability({ answers: {} })).toBeNull();
+    expect(parseSpamProbability({})).toBeNull();
+    expect(parseSpamProbability(null)).toBeNull();
   });
 
   it('uses a higher threshold for the backfill than for fresh inbound mail', () => {
@@ -32,29 +25,29 @@ describe('spam classifier', () => {
     expect(SPAM_BACKFILL_THRESHOLD).toBeGreaterThan(SPAM_INBOUND_THRESHOLD);
   });
 
-  it('builds a prompt from sender, subject and body text', () => {
-    const prompt = buildSpamPrompt({
+  it('builds a state from sender, subject and body text', () => {
+    const state = buildSpamState({
       sender: '怪しい送信者 <scam@example.net>',
       subject: 'アカウント停止のお知らせ',
       bodyText: '今すぐ確認してください。',
     });
-    expect(prompt).toContain('scam@example.net');
-    expect(prompt).toContain('アカウント停止のお知らせ');
-    expect(prompt).toContain('今すぐ確認してください。');
+    expect(state).toContain('scam@example.net');
+    expect(state).toContain('アカウント停止のお知らせ');
+    expect(state).toContain('今すぐ確認してください。');
   });
 
-  it('returns null without an LLM call and on a failed call', async () => {
+  it('returns null without a decision call and on a failed call', async () => {
     const input = { sender: 'a@example.net', subject: 'hi', bodyText: 'hello' };
     expect(await classifySpamMail(undefined, input)).toBeNull();
     expect(await classifySpamMail(async () => null, input)).toBeNull();
-    expect(await classifySpamMail(async () => 'garbage', input)).toBeNull();
+    expect(await classifySpamMail(async () => 1.5, input)).toBeNull();
   });
 
-  it('returns the parsed verdict from the model reply', async () => {
-    const verdict = await classifySpamMail(
-      async () => '{"spam": true, "score": 0.88, "reason": "賞金詐欺のため"}',
+  it('returns the spam probability from the decision call', async () => {
+    const score = await classifySpamMail(
+      async () => 0.88,
       { sender: 'a@example.net', subject: '当選', bodyText: 'おめでとうございます' },
     );
-    expect(verdict).toEqual({ isSpam: true, score: 0.88, reason: '賞金詐欺のため' });
+    expect(score).toBe(0.88);
   });
 });

@@ -18,14 +18,14 @@ import { parseAndHashRawEmail } from './mime-parser.js';
 import { prepareMessage, toMessageRecord } from './prepared-message.js';
 import { storePreparedMessage } from './r2-message-store.js';
 import { applySpamClassificationSafely } from './spam-classification.js';
-import type { SpamLlmCall } from './spam-classifier.js';
+import type { SpamDecisionCall } from './spam-classifier.js';
 import { loadValidatedStagedRaw } from './staged-raw.js';
 
 export type InboundProcessorDependencies = {
   db: D1Database;
   rawEmails: Pick<R2Bucket, 'get' | 'put' | 'delete'>;
   now(): number;
-  llm?: SpamLlmCall | undefined;
+  llm?: SpamDecisionCall | undefined;
 };
 
 export type InboundProcessResult = {

@@ -109,7 +109,7 @@ describe('Queue MIME persistence', () => {
     );
     const spamResult = await dispatchQueue(spamQueued, 'queue-message-210', 1, 'cf-webmail-v2-inbound', {
       ...env,
-      AI: fakeAi('{"spam": true, "score": 0.95, "reason": "賞金詐欺のため"}'),
+      AI: fakeAi(0.95),
     });
     expect(spamResult.explicitAcks).toContain('queue-message-210');
     const spamRow = await env.DB.prepare(`
@@ -118,7 +118,7 @@ describe('Queue MIME persistence', () => {
     expect(spamRow).toMatchObject({
       is_spam: 1,
       spam_score: 0.95,
-      spam_reason: '賞金詐欺のため',
+      spam_reason: '',
     });
     expect(Number(spamRow?.spam_checked_at)).toBeGreaterThan(0);
 
@@ -128,7 +128,7 @@ describe('Queue MIME persistence', () => {
     );
     const hamResult = await dispatchQueue(hamQueued, 'queue-message-211', 1, 'cf-webmail-v2-inbound', {
       ...env,
-      AI: fakeAi('{"spam": false, "score": 0.1, "reason": "通常の連絡"}'),
+      AI: fakeAi(0.1),
     });
     expect(hamResult.explicitAcks).toContain('queue-message-211');
     const hamRow = await env.DB.prepare(`
@@ -159,7 +159,7 @@ describe('Queue MIME persistence', () => {
       AI: {
         run: async () => {
           calls.push('called');
-          return { response: '{"spam": true, "score": 0.99, "reason": "x"}' };
+          return { answers: { spam: 0.99 } };
         },
       } as unknown as typeof env.AI,
     });
@@ -348,9 +348,9 @@ function plainTextEmail(from: string, subject: string, body: string): string {
   ].join('\r\n');
 }
 
-function fakeAi(response: string): typeof env.AI {
+function fakeAi(probability: number): typeof env.AI {
   return {
-    run: async () => ({ response }),
+    run: async () => ({ answers: { spam: probability } }),
   } as unknown as typeof env.AI;
 }
 
