@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parseOptions } from './ops-cli.mjs';
-import { verifyBackup } from './backup-core.mjs';
+import { verifyBackup } from './backup-verify.mjs';
 import { runDeployApply, runDeployPreflight } from './deploy-cloudflare.mjs';
 import { runDeployPostflight } from './deploy-postflight.mjs';
 import {

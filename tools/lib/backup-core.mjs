@@ -16,13 +16,12 @@ import {
   alignReferencesToExport,
   BACKUP_VERSION,
   descriptorForFile,
-  extractD1ObjectKeys,
   sha256,
-  validateBackupManifest,
   validateObjectDescriptor,
   validateReferences,
   verifyDescriptor,
 } from './backup-format.mjs';
+import { verifyBackup } from './backup-verify.mjs';
 
 export async function createBackup(outputInput, options, runner = defaultRunner()) {
   requireTarget(options);
@@ -122,28 +121,6 @@ export async function createBackup(outputInput, options, runner = defaultRunner(
   return manifest;
 }
 
-export async function verifyBackup(backupInput, log = () => {}) {
-  const backup = resolve(backupInput);
-  const manifest = JSON.parse(await readFile(join(backup, 'manifest.json'), 'utf8'));
-  validateBackupManifest(manifest);
-  const d1Content = (await verifyDescriptor(backup, manifest.d1)).toString('utf8');
-  const d1ObjectKeys = extractD1ObjectKeys(d1Content);
-  const seen = new Set();
-  for (const object of manifest.objects) {
-    validateObjectDescriptor(object);
-    if (seen.has(object.key)) throw new Error(`duplicate backup object key: ${object.key}`);
-    seen.add(object.key);
-    if (!d1ObjectKeys.has(object.key)) {
-      throw new Error(`D1 export does not reference object: ${object.key}`);
-    }
-  }
-  await verifyObjects(backup, manifest.objects, log);
-  if (manifest.counts.objects !== manifest.objects.length) {
-    throw new Error('backup object count does not match manifest');
-  }
-  return manifest;
-}
-
 export async function restoreBackup(backupInput, options, runner = defaultRunner()) {
   requireTarget(options);
   if (!options.emptyTarget) throw new Error('restore requires --empty-target confirmation');
@@ -185,28 +162,25 @@ async function readValidSidecar(path, filePath, reference) {
   }
 }
 
-async function verifyObjects(backup, objects, log) {
-  const concurrency = 32;
-  const progress = createObjectProgress(log, objects.length, 'Verifying backup objects');
-  for (let offset = 0; offset < objects.length; offset += concurrency) {
-    await Promise.all(
-      objects.slice(offset, offset + concurrency)
-        .map((object) => verifyDescriptor(backup, object)),
-    );
-    progress.tick(Math.min(offset + concurrency, objects.length));
-  }
-  progress.finish(objects.length);
-}
-
 async function bindTarget(path, target) {
   if (await exists(path)) {
     const existing = JSON.parse(await readFile(path, 'utf8'));
-    if (JSON.stringify(existing) !== JSON.stringify(target)) {
+    // The config is a filesystem path: compare it resolved, so a backup
+    // created with a relative config still matches the same config given
+    // as an absolute path (and vice versa).
+    if (JSON.stringify(normalizeTarget(existing)) !== JSON.stringify(normalizeTarget(target))) {
       throw new Error('partial backup belongs to a different source target');
     }
     return;
   }
   await writeJsonAtomic(path, target);
+}
+
+function normalizeTarget(target) {
+  return {
+    ...target,
+    config: typeof target.config === 'string' ? resolve(target.config) : target.config,
+  };
 }
 
 async function readRestoreState(path, target, objectCount) {

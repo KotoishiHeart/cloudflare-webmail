@@ -2,9 +2,10 @@ import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
-import { createBackup, restoreBackup, verifyBackup } from '../lib/backup-core.mjs';
+import { createBackup, restoreBackup } from '../lib/backup-core.mjs';
+import { verifyBackup } from '../lib/backup-verify.mjs';
 import { createObjectProgress } from '../lib/backup-files.mjs';
 import { signS3Request } from '../lib/backup-s3.mjs';
 
@@ -73,6 +74,24 @@ describe('portable D1 and R2 backup', () => {
     const verifyLogs = [];
     await verifyBackup(backup, (value) => verifyLogs.push(value));
     assert.ok(verifyLogs.some((line) => line.includes('Verifying backup objects: 1 / 1')));
+  });
+
+  it('accepts the same backup target given as a relative or absolute config path', async () => {
+    const backup = join(root, 'backup-target-path');
+    await createBackup(backup, OPTIONS, fakeBackupRunner([]));
+    await rm(join(backup, 'manifest.json'));
+    // Same target, config spelled as an absolute path: must not be refused.
+    const refreshed = await createBackup(backup, {
+      ...OPTIONS,
+      config: resolve(OPTIONS.config),
+    }, fakeBackupRunner([]));
+    assert.equal(refreshed.objects.length, 1);
+    // A genuinely different target is still refused.
+    await rm(join(backup, 'manifest.json'));
+    await assert.rejects(
+      createBackup(backup, { ...OPTIONS, config: 'apps/jobs/wrangler.jsonc' }, fakeBackupRunner([])),
+      /partial backup belongs to a different source target/u,
+    );
   });
 
   it('downloads pending objects with one bulk rclone copy when a source is given', async () => {

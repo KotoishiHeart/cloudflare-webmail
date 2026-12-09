@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { parseOptions } from './ops-cli.mjs';
-import { createBackup, restoreBackup, verifyBackup } from './backup-core.mjs';
+import { createBackup, restoreBackup } from './backup-core.mjs';
+import { verifyBackup } from './backup-verify.mjs';
 
 export async function runBackupCli(argv, io = defaultIo()) {
   const [command = 'help', ...args] = argv;
