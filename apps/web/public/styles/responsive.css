@@ -8,7 +8,7 @@
 }
 
 @media (max-width: 760px) {
-  .app-shell { display: block; }
+  .app-shell { display: block; height: auto; min-height: 100vh; }
   .topbar { position: sticky; top: 0; display: grid; grid-template-columns: 1fr auto; height: 68px; padding: 0 1rem; }
   .brand small, .identity, .mailbox-picker > span { display: none; }
   .mailbox-picker { grid-column: 2; }
