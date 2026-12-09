@@ -159,7 +159,7 @@ describe('Queue MIME persistence', () => {
       AI: {
         run: async () => {
           calls.push('called');
-          return { answers: { spam: 0.99 } };
+          return { answers: { spam: { noul: 0.99 } } };
         },
       } as unknown as typeof env.AI,
     });
@@ -350,7 +350,7 @@ function plainTextEmail(from: string, subject: string, body: string): string {
 
 function fakeAi(probability: number): typeof env.AI {
   return {
-    run: async () => ({ answers: { spam: probability } }),
+    run: async () => ({ answers: { spam: { noul: probability } } }),
   } as unknown as typeof env.AI;
 }
 

@@ -38,26 +38,44 @@ export function spamThresholdFor(source: 'inbound' | 'backfill'): number {
 // configuration and the workers-types package, so the seam is typed
 // structurally: anything with a `run(model, input)` method works.
 export function createWorkersAiCall(ai: unknown): SpamDecisionCall | undefined {
-  if (ai === null || typeof ai !== 'object') return undefined;
+  if (ai === null || typeof ai !== 'object') {
+    console.log(JSON.stringify({ event: 'spam.ai_binding_missing' }));
+    return undefined;
+  }
   const run = (ai as { run?: unknown }).run;
-  if (typeof run !== 'function') return undefined;
+  if (typeof run !== 'function') {
+    console.log(JSON.stringify({ event: 'spam.ai_binding_missing' }));
+    return undefined;
+  }
   const call = run as (
     model: string,
     input: unknown,
   ) => Promise<unknown>;
   return async (state: string): Promise<number | null> => {
+    let output: unknown;
     try {
-      const output = await call(SPAM_MODEL, {
+      output = await call(SPAM_MODEL, {
         model: 'clef-flash',
         state,
         questions: {
           spam: { type: 'noul', instructions: SPAM_QUESTION },
         },
       });
-      return parseSpamProbability(output);
-    } catch {
+    } catch (error) {
+      console.log(JSON.stringify({
+        event: 'spam.ai_call_failed',
+        error: error instanceof Error ? error.message : String(error),
+      }));
       return null;
     }
+    const score = parseSpamProbability(output);
+    if (score === null) {
+      console.log(JSON.stringify({
+        event: 'spam.ai_unparseable',
+        shape: describeOutputShape(output),
+      }));
+    }
+    return score;
   };
 }
 
@@ -88,12 +106,32 @@ export function parseSpamProbability(output: unknown): number | null {
   const spam = (answers as { spam?: unknown }).spam;
   if (typeof spam === 'number') return isValidSpamScore(spam) ? spam : null;
   if (spam !== null && typeof spam === 'object') {
-    const probability = (spam as { probability?: unknown }).probability;
-    if (typeof probability === 'number' && isValidSpamScore(probability)) {
-      return probability;
+    // The SystemOne API returns a noul answer as an object holding the
+    // probability under the `noul` key (`response.answers.spam.noul`).
+    // Also accept a bare `probability` field for tolerance.
+    const record = spam as { noul?: unknown; probability?: unknown };
+    for (const key of ['noul', 'probability'] as const) {
+      const value = record[key];
+      if (typeof value === 'number' && isValidSpamScore(value)) return value;
     }
   }
   return null;
+}
+
+// Describe only the shape of a decision-model reply (key names and
+// value types) for diagnostics; never log the reply content itself,
+// which may quote the mail being judged.
+function describeOutputShape(output: unknown): string {
+  if (output === null || typeof output !== 'object') return typeof output;
+  const answers = (output as { answers?: unknown }).answers;
+  if (answers === null || typeof answers !== 'object') {
+    return `object keys=${Object.keys(output).join(',')}`;
+  }
+  const spam = (answers as { spam?: unknown }).spam;
+  return `answers.spam=${spam === null ? 'null' : typeof spam}`
+    + (spam !== null && typeof spam === 'object'
+      ? ` keys=${Object.keys(spam).join(',')}`
+      : '');
 }
 
 function isValidSpamScore(score: number): boolean {

@@ -4,6 +4,7 @@ import {
   SPAM_INBOUND_THRESHOLD,
   buildSpamState,
   classifySpamMail,
+  createWorkersAiCall,
   parseSpamProbability,
   spamThresholdFor,
 } from '../apps/jobs/src/spam-classifier.js';
@@ -11,6 +12,7 @@ import {
 describe('spam classifier', () => {
   it('reads the spam probability from a decision-model reply', () => {
     expect(parseSpamProbability({ answers: { spam: 0.92 } })).toBe(0.92);
+    expect(parseSpamProbability({ answers: { spam: { noul: 0.92 } } })).toBe(0.92);
     expect(parseSpamProbability({ answers: { spam: { probability: 0.31 } } })).toBe(0.31);
     expect(parseSpamProbability({ answers: { spam: 1.5 } })).toBeNull();
     expect(parseSpamProbability({ answers: { spam: 'high' } })).toBeNull();
@@ -49,5 +51,23 @@ describe('spam classifier', () => {
       { sender: 'a@example.net', subject: '当選', bodyText: 'おめでとうございます' },
     );
     expect(score).toBe(0.88);
+  });
+
+  it('reads the probability through the Workers AI adapter', async () => {
+    const call = createWorkersAiCall({
+      run: async () => ({ answers: { spam: { noul: 0.93 } } }),
+    });
+    expect(call).toBeDefined();
+    const score = await classifySpamMail(
+      call,
+      { sender: 'a@example.net', subject: '当選', bodyText: 'おめでとうございます' },
+    );
+    expect(score).toBe(0.93);
+  });
+
+  it('returns undefined from the adapter without an AI binding', () => {
+    expect(createWorkersAiCall(undefined)).toBeUndefined();
+    expect(createWorkersAiCall(null)).toBeUndefined();
+    expect(createWorkersAiCall({})).toBeUndefined();
   });
 });
