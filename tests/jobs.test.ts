@@ -410,9 +410,23 @@ function plainTextEmail(from: string, subject: string, body: string): string {
 }
 
 function fakeAi(probability: number): typeof env.AI {
-  return {
-    run: async () => ({ answers: { spam: { noul: probability } } }),
-  } as unknown as typeof env.AI;
+  return new FakeAiWithOptions(probability) as unknown as typeof env.AI;
+}
+
+// The Workers AI binding's run is a method that touches private fields,
+// so it breaks when called detached from its binding (the live error is
+// "Cannot set properties of undefined (setting '#options')"). The fake
+// reproduces that: its run writes a private field, so a detached call
+// throws the same way the real binding does.
+class FakeAiWithOptions {
+  #options: Record<string, unknown> = {};
+
+  constructor(private probability: number) {}
+
+  async run(): Promise<{ answers: { spam: { noul: number } } }> {
+    this.#options = { called: true };
+    return { answers: { spam: { noul: this.probability } } };
+  }
 }
 
 function emptyFilters() {

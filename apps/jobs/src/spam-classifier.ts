@@ -47,10 +47,12 @@ export function createWorkersAiCall(ai: unknown): SpamDecisionCall | undefined {
     console.log(JSON.stringify({ event: 'spam.ai_binding_missing' }));
     return undefined;
   }
-  const call = run as (
-    model: string,
-    input: unknown,
-  ) => Promise<unknown>;
+  // The binding's run is a method that touches private fields, so it
+  // must stay bound to the binding: calling the detached function fails
+  // with "Cannot set properties of undefined (setting '#options')".
+  const call = (
+    run as (model: string, input: unknown) => Promise<unknown>
+  ).bind(ai);
   return async (state: string): Promise<number | null> => {
     let output: unknown;
     try {

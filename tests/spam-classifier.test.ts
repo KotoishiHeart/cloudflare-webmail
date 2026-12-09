@@ -9,6 +9,22 @@ import {
   spamThresholdFor,
 } from '../apps/jobs/src/spam-classifier.js';
 
+// The Workers AI binding's run is a method that touches private fields,
+// so it breaks when called detached from its binding (the live error is
+// "Cannot set properties of undefined (setting '#options')"). The fake
+// reproduces that: its run writes a private field, so a detached call
+// throws the same way the real binding does.
+class FakeAiWithOptions {
+  #options: Record<string, unknown> = {};
+
+  constructor(private probability: number) {}
+
+  async run(): Promise<{ answers: { spam: { noul: number } } }> {
+    this.#options = { called: true };
+    return { answers: { spam: { noul: this.probability } } };
+  }
+}
+
 describe('spam classifier', () => {
   it('reads the spam probability from a decision-model reply', () => {
     expect(parseSpamProbability({ answers: { spam: 0.92 } })).toBe(0.92);
@@ -54,9 +70,7 @@ describe('spam classifier', () => {
   });
 
   it('reads the probability through the Workers AI adapter', async () => {
-    const call = createWorkersAiCall({
-      run: async () => ({ answers: { spam: { noul: 0.93 } } }),
-    });
+    const call = createWorkersAiCall(new FakeAiWithOptions(0.93));
     expect(call).toBeDefined();
     const score = await classifySpamMail(
       call,
