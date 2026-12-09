@@ -1,0 +1,149 @@
+import {
+  applySpamVerdict,
+  findUnclassifiedInbound,
+  isKnownSender,
+} from '@cf-webmail/database';
+import {
+  classifySpamMail,
+  spamThresholdFor,
+  type SpamLlmCall,
+} from './spam-classifier.js';
+import { errorType } from './inbound-errors.js';
+
+// How many unclassified messages one backfill run classifies, and how
+// far back it looks. The cron runs one maintenance task per minute and
+// the backfill task comes around about every eight minutes, so this
+// moves roughly forty messages an hour without ever trying to
+// re-classify the whole archive at once.
+export const SPAM_BACKFILL_BATCH = 5;
+export const SPAM_BACKFILL_WINDOW_MS = 90 * 24 * 60 * 60 * 1000;
+
+export type SpamMessageInput = {
+  mailboxId: string;
+  messageId: string;
+  senderAddress: string;
+  sender: string;
+  subject: string;
+  bodyText: string;
+};
+
+export type SpamClassificationResult = {
+  classified: boolean;
+  markedSpam: boolean;
+};
+
+// Classifies one message and records the verdict, without ever failing
+// the caller: mail must be stored even when the model is unavailable,
+// and an unclassified message is simply retried by the backfill later.
+export async function applySpamClassificationSafely(
+  db: D1Database,
+  llm: SpamLlmCall | undefined,
+  message: SpamMessageInput,
+  now: number,
+  source: 'inbound' | 'backfill',
+): Promise<SpamClassificationResult> {
+  try {
+    const address = message.senderAddress !== ''
+      ? message.senderAddress
+      : extractSenderAddress(message.sender);
+    if (await isKnownSender(db, message.mailboxId, address)) {
+      await applySpamVerdict(db, message.mailboxId, message.messageId, {
+        isSpam: false,
+        score: 0,
+        reason: 'known-sender',
+      }, now);
+      return { classified: true, markedSpam: false };
+    }
+    const verdict = await classifySpamMail(llm, {
+      sender: message.sender,
+      subject: message.subject,
+      bodyText: message.bodyText,
+    });
+    if (verdict === null) {
+      console.log(JSON.stringify({
+        event: 'spam.classify_unavailable',
+        messageId: message.messageId,
+        source,
+      }));
+      return { classified: false, markedSpam: false };
+    }
+    const isSpam = verdict.score >= spamThresholdFor(source);
+    await applySpamVerdict(db, message.mailboxId, message.messageId, {
+      isSpam,
+      score: verdict.score,
+      reason: verdict.reason,
+    }, now);
+    console.log(JSON.stringify({
+      event: 'spam.classified',
+      messageId: message.messageId,
+      source,
+      isSpam,
+      score: verdict.score,
+    }));
+    return { classified: true, markedSpam: isSpam };
+  } catch (error) {
+    console.warn(JSON.stringify({
+      event: 'spam.classify_failed',
+      messageId: message.messageId,
+      source,
+      errorType: errorType(error),
+    }));
+    return { classified: false, markedSpam: false };
+  }
+}
+
+export type SpamBackfillResult = {
+  scanned: number;
+  classified: number;
+  markedSpam: number;
+};
+
+export async function runSpamBackfill(
+  db: D1Database,
+  rawEmails: Pick<R2Bucket, 'get'>,
+  llm: SpamLlmCall | undefined,
+  now: number,
+): Promise<SpamBackfillResult> {
+  const candidates = await findUnclassifiedInbound(
+    db,
+    SPAM_BACKFILL_BATCH,
+    now - SPAM_BACKFILL_WINDOW_MS,
+  );
+  let classified = 0;
+  let markedSpam = 0;
+  for (const candidate of candidates) {
+    const bodyText = (await loadBodyText(rawEmails, candidate.bodyTextKey))
+      ?? candidate.textPreview;
+    const result = await applySpamClassificationSafely(db, llm, {
+      mailboxId: candidate.mailboxId,
+      messageId: candidate.id,
+      senderAddress: '',
+      sender: candidate.sender,
+      subject: candidate.subject,
+      bodyText,
+    }, now, 'backfill');
+    if (result.classified) classified += 1;
+    if (result.markedSpam) markedSpam += 1;
+  }
+  return { scanned: candidates.length, classified, markedSpam };
+}
+
+export function extractSenderAddress(formatted: string): string {
+  const bracket = formatted.match(/<([^<>]+)>/u);
+  const address = (bracket?.[1] ?? formatted).trim().toLowerCase();
+  return address;
+}
+
+async function loadBodyText(
+  rawEmails: Pick<R2Bucket, 'get'>,
+  bodyTextKey: string | null,
+): Promise<string | null> {
+  if (bodyTextKey === null) return null;
+  try {
+    const object = await rawEmails.get(bodyTextKey);
+    if (object === null) return null;
+    return await object.text();
+  } catch {
+    return null;
+  }
+}

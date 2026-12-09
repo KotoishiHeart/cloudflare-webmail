@@ -26,6 +26,7 @@ export async function getAuthorizedWebMessage(
       m.id, m.mailbox_id, m.direction, m.status, m.subject, m.sender,
       m.recipients, m.received_at, m.text_preview, m.raw_size,
       m.attachment_count, m.is_read, m.is_starred, m.is_archived, m.is_deleted,
+      m.is_spam, m.spam_score, m.spam_reason,
       m.processing_error,
       COALESCE((
         SELECT od.last_error_message

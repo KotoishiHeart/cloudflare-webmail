@@ -17,6 +17,9 @@
       "bucket_name": "cf-webmail-raw"
     }
   ],
+  "ai": {
+    "binding": "AI"
+  },
   "secrets": {
     "required": ["SMTP2GO_API_KEY"]
   },

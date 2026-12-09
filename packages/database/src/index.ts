@@ -34,6 +34,7 @@ export * from './retention-operations.js';
 export * from './retention-policies.js';
 export * from './retention-runs.js';
 export { resolveActiveMailboxAddress } from './routing.js';
+export * from './spam.js';
 export * from './storage-reconciliation.js';
 export * from './storage-reference-page.js';
 export * from './system-administrators.js';

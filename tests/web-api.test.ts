@@ -285,6 +285,31 @@ describe('authorized webmail API', () => {
     }, OWNER);
     expect(patch.status).toBe(415);
   });
+
+  it('moves a message to the spam folder and back with the spam flag', async () => {
+    // An earlier test archives this message; restore it first so the
+    // folder assertions below are independent of test order.
+    await patchFlags(OWNER, { isArchived: false });
+    const marked = await patchFlags(OWNER, { isSpam: true });
+    expect(marked.status).toBe(200);
+    await expect(marked.json()).resolves.toMatchObject({
+      data: { message: { id: MESSAGE_ID, isSpam: true } },
+    });
+
+    const spamList = await webRequest(`/api/mailboxes/${MAILBOX_ID}/messages?folder=spam`, {}, OWNER);
+    await expect(spamList.json()).resolves.toMatchObject({
+      data: { messages: [{ id: MESSAGE_ID }] },
+    });
+    const inboxList = await webRequest(`/api/mailboxes/${MAILBOX_ID}/messages?folder=inbox`, {}, OWNER);
+    await expect(inboxList.json()).resolves.toMatchObject({ data: { messages: [] } });
+
+    const unmarked = await patchFlags(OWNER, { isSpam: false });
+    expect(unmarked.status).toBe(200);
+    const inboxAgain = await webRequest(`/api/mailboxes/${MAILBOX_ID}/messages?folder=inbox`, {}, OWNER);
+    await expect(inboxAgain.json()).resolves.toMatchObject({
+      data: { messages: [{ id: MESSAGE_ID }] },
+    });
+  });
 });
 
 function webRequest(

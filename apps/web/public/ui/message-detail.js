@@ -156,6 +156,11 @@ function renderActions(message, handlers) {
   }
   addPatchAction(message.isRead ? '未読にする' : '既読にする', { isRead: !message.isRead }, handlers.onPatch);
   addPatchAction(message.isStarred ? 'スター解除' : 'スター', { isStarred: !message.isStarred }, handlers.onPatch);
+  if (!message.isSpam) {
+    addPatchAction('迷惑メールにする', { isSpam: true }, handlers.onPatch, 'danger');
+  } else {
+    addPatchAction('迷惑メールではない', { isSpam: false }, handlers.onPatch);
+  }
   if (!message.isDeleted) {
     addPatchAction(message.isArchived ? '受信箱へ戻す' : 'アーカイブ', {
       isArchived: !message.isArchived,

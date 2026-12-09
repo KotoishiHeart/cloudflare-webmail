@@ -10,6 +10,7 @@ import {
   type InboundQueueMessage,
 } from '@cf-webmail/contracts';
 import {
+  listWebMessages,
   provisionMailboxWithOwner,
   provisionUserWithIdentity,
 } from '@cf-webmail/database';
@@ -99,6 +100,75 @@ describe('Queue MIME persistence', () => {
       staging_deleted: 1,
       stored_message_id: queued.messageId,
     });
+  });
+
+  it('flags LLM-judged spam into the spam folder and leaves ham in the inbox', async () => {
+    const spamQueued = await stageInbound(
+      plainTextEmail('sender@example.net', 'You won a prize', 'Click here to claim your prize now.'),
+      '019c315c-1f20-7000-8000-000000000210',
+    );
+    const spamResult = await dispatchQueue(spamQueued, 'queue-message-210', 1, 'cf-webmail-v2-inbound', {
+      ...env,
+      AI: fakeAi('{"spam": true, "score": 0.95, "reason": "賞金詐欺のため"}'),
+    });
+    expect(spamResult.explicitAcks).toContain('queue-message-210');
+    const spamRow = await env.DB.prepare(`
+      SELECT is_spam, spam_score, spam_reason, spam_checked_at FROM messages WHERE id = ?
+    `).bind(spamQueued.messageId).first<Record<string, number | string | null>>();
+    expect(spamRow).toMatchObject({
+      is_spam: 1,
+      spam_score: 0.95,
+      spam_reason: '賞金詐欺のため',
+    });
+    expect(Number(spamRow?.spam_checked_at)).toBeGreaterThan(0);
+
+    const hamQueued = await stageInbound(
+      plainTextEmail('sender@example.net', 'Lunch tomorrow', 'Shall we meet at noon?'),
+      '019c315c-1f20-7000-8000-000000000211',
+    );
+    const hamResult = await dispatchQueue(hamQueued, 'queue-message-211', 1, 'cf-webmail-v2-inbound', {
+      ...env,
+      AI: fakeAi('{"spam": false, "score": 0.1, "reason": "通常の連絡"}'),
+    });
+    expect(hamResult.explicitAcks).toContain('queue-message-211');
+    const hamRow = await env.DB.prepare(`
+      SELECT is_spam, spam_score FROM messages WHERE id = ?
+    `).bind(hamQueued.messageId).first<Record<string, number | null>>();
+    expect(hamRow).toMatchObject({ is_spam: 0, spam_score: 0.1 });
+
+    const spamFolder = await listWebMessages(env.DB, MAILBOX_ID, {
+      folder: 'spam', limit: 10, cursor: null, filters: emptyFilters(),
+    });
+    expect(spamFolder.messages.map((message) => message.id)).toContain(spamQueued.messageId);
+    expect(spamFolder.messages.map((message) => message.id)).not.toContain(hamQueued.messageId);
+    const inbox = await listWebMessages(env.DB, MAILBOX_ID, {
+      folder: 'inbox', limit: 10, cursor: null, filters: emptyFilters(),
+    });
+    expect(inbox.messages.map((message) => message.id)).toContain(hamQueued.messageId);
+    expect(inbox.messages.map((message) => message.id)).not.toContain(spamQueued.messageId);
+  });
+
+  it('trusts mail from the mailbox’s own address without calling the model', async () => {
+    const ownQueued = await stageInbound(
+      plainTextEmail(ACCOUNT_EMAIL, 'Note to self', 'Remember to check the oven.'),
+      '019c315c-1f20-7000-8000-000000000212',
+    );
+    const calls: string[] = [];
+    const result = await dispatchQueue(ownQueued, 'queue-message-212', 1, 'cf-webmail-v2-inbound', {
+      ...env,
+      AI: {
+        run: async () => {
+          calls.push('called');
+          return { response: '{"spam": true, "score": 0.99, "reason": "x"}' };
+        },
+      } as unknown as typeof env.AI,
+    });
+    expect(result.explicitAcks).toContain('queue-message-212');
+    expect(calls).toEqual([]);
+    const row = await env.DB.prepare(`
+      SELECT is_spam, spam_score, spam_reason FROM messages WHERE id = ?
+    `).bind(ownQueued.messageId).first<Record<string, number | string | null>>();
+    expect(row).toMatchObject({ is_spam: 0, spam_score: 0, spam_reason: 'known-sender' });
   });
 
   it('acknowledges an exact Queue redelivery without duplicating rows', async () => {
@@ -262,4 +332,44 @@ function multipartEmail(label: string): string {
     '--outer--',
     '',
   ].join('\r\n');
+}
+
+function plainTextEmail(from: string, subject: string, body: string): string {
+  return [
+    `From: Sender <${from}>`,
+    `To: Inbox <${ACCOUNT_EMAIL}>`,
+    `Subject: ${subject}`,
+    'Message-ID: <spam-test@example.net>',
+    'MIME-Version: 1.0',
+    'Content-Type: text/plain; charset=utf-8',
+    '',
+    body,
+    '',
+  ].join('\r\n');
+}
+
+function fakeAi(response: string): typeof env.AI {
+  return {
+    run: async () => ({ response }),
+  } as unknown as typeof env.AI;
+}
+
+function emptyFilters() {
+  return {
+    query: '',
+    from: '',
+    to: '',
+    domain: '',
+    dateFrom: null,
+    dateToExclusive: null,
+    attachment: 'any' as const,
+    read: 'any' as const,
+    starred: 'any' as const,
+    minimumBytes: null,
+    maximumBytes: null,
+    quickFilter: 'all' as const,
+    labelId: '',
+    todayStart: NOW,
+    sevenDaysAgo: NOW - 7 * 24 * 60 * 60 * 1000,
+  };
 }

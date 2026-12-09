@@ -17,12 +17,15 @@ import { PermanentInboundError, errorType } from './inbound-errors.js';
 import { parseAndHashRawEmail } from './mime-parser.js';
 import { prepareMessage, toMessageRecord } from './prepared-message.js';
 import { storePreparedMessage } from './r2-message-store.js';
+import { applySpamClassificationSafely } from './spam-classification.js';
+import type { SpamLlmCall } from './spam-classifier.js';
 import { loadValidatedStagedRaw } from './staged-raw.js';
 
 export type InboundProcessorDependencies = {
   db: D1Database;
   rawEmails: Pick<R2Bucket, 'get' | 'put' | 'delete'>;
   now(): number;
+  llm?: SpamLlmCall | undefined;
 };
 
 export type InboundProcessResult = {
@@ -88,13 +91,33 @@ export async function processInboundQueueMessage(
     prepared,
     parsed.rawSha256,
   );
-  const result = await persistInboundMessage(dependencies.db, toMessageRecord(
+  const record = toMessageRecord(
     queueMessage,
     prepared,
     parsed.rawSha256,
     stored.rawEtag,
     now,
-  ));
+  );
+  const result = await persistInboundMessage(dependencies.db, record);
+  if (result.created) {
+    // Classification never blocks storage: on any failure the message
+    // stays unclassified and the backfill retries it later.
+    const from = prepared.parsed?.from;
+    await applySpamClassificationSafely(
+      dependencies.db,
+      dependencies.llm,
+      {
+        mailboxId: result.message.mailboxId,
+        messageId: result.message.id,
+        senderAddress: from !== undefined && 'address' in from ? from.address ?? '' : '',
+        sender: record.sender,
+        subject: record.subject,
+        bodyText: prepared.bodyText,
+      },
+      now,
+      'inbound',
+    );
+  }
   const rules = await applyIncomingMailRulesSafely(
     dependencies.db,
     result.message.mailboxId,

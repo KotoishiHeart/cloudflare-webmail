@@ -21,6 +21,9 @@ export type WebMessageRow = {
   is_starred: number;
   is_archived: number;
   is_deleted: number;
+  is_spam: number;
+  spam_score: number | null;
+  spam_reason: string;
 };
 
 export function toWebMessageSummary(row: WebMessageRow): WebMessageSummary {
@@ -47,6 +50,9 @@ export function toWebMessageSummary(row: WebMessageRow): WebMessageSummary {
     isStarred: row.is_starred === 1,
     isArchived: row.is_archived === 1,
     isDeleted: row.is_deleted === 1,
+    isSpam: row.is_spam === 1,
+    spamScore: row.spam_score,
+    spamReason: row.spam_reason,
   };
 }
 

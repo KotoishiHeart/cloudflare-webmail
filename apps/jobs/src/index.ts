@@ -5,6 +5,8 @@ import { recoverInboundHandoffs } from './inbound-recovery.js';
 import { handleOutboundBatch } from './outbound-consumer.js';
 import { recoverOutboundDeliveries } from './outbound-recovery.js';
 import { resolveJobsQueueNames } from './queue-names.js';
+import { runSpamBackfill } from './spam-classification.js';
+import { createWorkersAiCall } from './spam-classifier.js';
 import { reconcileInboundStaging } from './staging-reconciliation.js';
 import { auditCanonicalStorage } from './storage-audit.js';
 import { processApprovedRetentionRuns } from './retention-runner.js';
@@ -19,6 +21,7 @@ export const MAINTENANCE_TASKS = [
   'storage_audit',
   'retention',
   'event_retention',
+  'spam_backfill',
 ] as const;
 
 type MaintenanceTask = typeof MAINTENANCE_TASKS[number];
@@ -38,6 +41,7 @@ export default {
         db: env.DB,
         rawEmails: env.RAW_EMAILS,
         now: Date.now,
+        llm: createWorkersAiCall(env.AI),
       });
       return;
     }
@@ -97,5 +101,7 @@ function runMaintenanceTask(
       return processApprovedRetentionRuns(env.DB, env.RAW_EMAILS);
     case 'event_retention':
       return pruneExpiredEvents(env.DB, now);
+    case 'spam_backfill':
+      return runSpamBackfill(env.DB, env.RAW_EMAILS, createWorkersAiCall(env.AI), now);
   }
 }

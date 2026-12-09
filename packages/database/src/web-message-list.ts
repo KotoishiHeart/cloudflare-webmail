@@ -10,13 +10,14 @@ import {
 import { toWebMessageSummary, type WebMessageRow } from './web-message-rows.js';
 
 const FOLDER_WHERE: Record<WebMailboxFolder, string> = {
-  inbox: "m.direction = 'inbound' AND m.is_archived = 0 AND m.is_deleted = 0",
+  inbox: "m.direction = 'inbound' AND m.is_archived = 0 AND m.is_deleted = 0 AND m.is_spam = 0",
   outbox: "m.direction = 'outbound' AND m.status IN ('draft', 'queued', 'sending', 'failed') AND m.is_deleted = 0",
   sent: "m.direction = 'outbound' AND m.status = 'sent' AND m.is_deleted = 0",
   starred: 'm.is_starred = 1 AND m.is_deleted = 0',
   archive: 'm.is_archived = 1 AND m.is_deleted = 0',
   trash: 'm.is_deleted = 1',
-  all: 'm.is_deleted = 0',
+  spam: 'm.is_spam = 1 AND m.is_deleted = 0',
+  all: 'm.is_deleted = 0 AND m.is_spam = 0',
 };
 
 export function isWebMailboxFolder(value: string): value is WebMailboxFolder {
@@ -41,7 +42,8 @@ export async function listWebMessages(
   const result = await db.prepare(`
     SELECT m.id, m.mailbox_id, m.direction, m.status, m.subject, m.sender, m.recipients,
       m.received_at, m.text_preview, m.raw_size, m.attachment_count,
-      m.is_read, m.is_starred, m.is_archived, m.is_deleted
+      m.is_read, m.is_starred, m.is_archived, m.is_deleted,
+      m.is_spam, m.spam_score, m.spam_reason
     FROM messages AS m
     WHERE m.mailbox_id = ? AND ${conditions.join(' AND ')}
     ORDER BY m.received_at DESC, m.id DESC

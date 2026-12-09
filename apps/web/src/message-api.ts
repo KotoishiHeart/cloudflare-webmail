@@ -150,6 +150,9 @@ function publicMessage(message: WebMessageDetail) {
     isStarred: message.isStarred,
     isArchived: message.isArchived,
     isDeleted: message.isDeleted,
+    isSpam: message.isSpam,
+    spamScore: message.spamScore,
+    spamReason: message.spamReason,
     bodyUrl: message.bodyTextKey !== null || message.bodyHtmlKey !== null
       ? `/api/messages/${message.id}/body`
       : null,

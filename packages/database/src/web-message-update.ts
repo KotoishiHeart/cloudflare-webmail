@@ -17,9 +17,16 @@ export async function updateWebMessageFlags(
   addFlag(assignments, values, 'is_starred', patch.isStarred);
   addFlag(assignments, values, 'is_archived', patch.isArchived);
   addFlag(assignments, values, 'is_deleted', patch.isDeleted);
+  addFlag(assignments, values, 'is_spam', patch.isSpam);
   if (patch.isDeleted !== undefined) {
     assignments.push('deleted_at = ?');
     values.push(patch.isDeleted ? now : null);
+  }
+  if (patch.isSpam !== undefined) {
+    // A manual spam decision counts as a verdict, so the backfill does
+    // not re-classify (and possibly undo) it later.
+    assignments.push('spam_checked_at = ?');
+    values.push(now);
   }
   if (assignments.length === 0) throw new Error('at least one message flag is required');
 
@@ -50,9 +57,14 @@ export async function bulkUpdateWebMessageFlags(
   addFlag(assignments, values, 'is_starred', patch.isStarred);
   addFlag(assignments, values, 'is_archived', patch.isArchived);
   addFlag(assignments, values, 'is_deleted', patch.isDeleted);
+  addFlag(assignments, values, 'is_spam', patch.isSpam);
   if (patch.isDeleted !== undefined) {
     assignments.push('deleted_at = ?');
     values.push(patch.isDeleted ? now : null);
+  }
+  if (patch.isSpam !== undefined) {
+    assignments.push('spam_checked_at = ?');
+    values.push(now);
   }
   if (Object.values(patch).filter((value) => value !== undefined).length !== 1) {
     throw new Error('bulk update must change exactly one message flag');

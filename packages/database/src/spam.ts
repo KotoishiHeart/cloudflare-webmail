@@ -1,0 +1,98 @@
+import { normalizeId, requireTimestamp } from './validation.js';
+
+export type SpamVerdictInput = {
+  isSpam: boolean;
+  score: number;
+  reason: string;
+};
+
+export type UnclassifiedInboundMessage = {
+  id: string;
+  mailboxId: string;
+  sender: string;
+  subject: string;
+  textPreview: string;
+  bodyTextKey: string | null;
+};
+
+// Records an LLM spam verdict on a message. The flag is what the spam
+// folder reads; the score and reason are kept so the user can see why
+// the message was (or was not) separated.
+export async function applySpamVerdict(
+  db: D1Database,
+  mailboxIdInput: string,
+  messageIdInput: string,
+  verdict: SpamVerdictInput,
+  nowInput: number,
+): Promise<void> {
+  const mailboxId = normalizeId(mailboxIdInput, 'mailboxId');
+  const messageId = normalizeId(messageIdInput, 'messageId');
+  const now = requireTimestamp(nowInput);
+  if (verdict.score < 0 || verdict.score > 1) {
+    throw new Error('spam score must be between 0 and 1');
+  }
+  await db.prepare(`
+    UPDATE messages
+    SET is_spam = ?, spam_score = ?, spam_reason = ?, spam_checked_at = ?,
+      updated_at = ?
+    WHERE id = ? AND mailbox_id = ?
+  `).bind(
+    verdict.isSpam ? 1 : 0,
+    verdict.score,
+    verdict.reason.slice(0, 512),
+    now,
+    now,
+    messageId,
+    mailboxId,
+  ).run();
+}
+
+// A sender the user has already mailed, or one of the mailbox's own
+// addresses, is trusted: classifying their mail as spam would almost
+// certainly be a false positive. The bare address is matched against
+// outbound recipients because that column stores formatted addresses.
+export async function isKnownSender(
+  db: D1Database,
+  mailboxIdInput: string,
+  senderAddressInput: string,
+): Promise<boolean> {
+  const mailboxId = normalizeId(mailboxIdInput, 'mailboxId');
+  const address = senderAddressInput.trim().toLowerCase();
+  if (address === '') return false;
+  const own = await db.prepare(`
+    SELECT 1 FROM mailbox_addresses
+    WHERE mailbox_id = ? AND lower(address) = ?
+    LIMIT 1
+  `).bind(mailboxId, address).first();
+  if (own !== null) return true;
+  const pattern = `%${address.replaceAll('%', '^%').replaceAll('_', '^_')}%`;
+  const mailed = await db.prepare(`
+    SELECT 1 FROM messages
+    WHERE mailbox_id = ? AND direction = 'outbound'
+      AND lower(recipients) LIKE ? ESCAPE '^'
+    LIMIT 1
+  `).bind(mailboxId, pattern).first();
+  return mailed !== null;
+}
+
+// The next inbound messages still awaiting a spam verdict, newest first.
+// The backfill only looks back this far so a single run never tries to
+// re-classify the whole archive.
+export async function findUnclassifiedInbound(
+  db: D1Database,
+  limitInput: number,
+  sinceInput: number,
+): Promise<UnclassifiedInboundMessage[]> {
+  const limit = Math.floor(limitInput);
+  if (limit < 1 || limit > 50) throw new Error('unclassified lookup requires 1 to 50 messages');
+  const since = requireTimestamp(sinceInput);
+  const result = await db.prepare(`
+    SELECT id, mailbox_id, sender, subject, text_preview, body_text_key
+    FROM messages
+    WHERE direction = 'inbound' AND spam_checked_at IS NULL
+      AND received_at >= ?
+    ORDER BY received_at DESC, id DESC
+    LIMIT ?
+  `).bind(since, limit).all<UnclassifiedInboundMessage>();
+  return result.results;
+}

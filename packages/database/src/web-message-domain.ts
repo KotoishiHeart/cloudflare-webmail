@@ -7,6 +7,7 @@ export const WEB_MAILBOX_FOLDERS = [
   'starred',
   'archive',
   'trash',
+  'spam',
   'all',
 ] as const;
 
@@ -28,6 +29,9 @@ export type WebMessageSummary = {
   isStarred: boolean;
   isArchived: boolean;
   isDeleted: boolean;
+  isSpam: boolean;
+  spamScore: number | null;
+  spamReason: string;
 };
 
 export type WebMessageDetail = WebMessageSummary & {
@@ -110,5 +114,5 @@ export type WebMessagePage = {
 
 export type WebMessageFlagPatch = Partial<Pick<
   WebMessageSummary,
-  'isRead' | 'isStarred' | 'isArchived' | 'isDeleted'
+  'isRead' | 'isStarred' | 'isArchived' | 'isDeleted' | 'isSpam'
 >>;

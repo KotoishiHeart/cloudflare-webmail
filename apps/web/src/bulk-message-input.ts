@@ -32,7 +32,7 @@ export async function readBulkMessagePatch(request: Request): Promise<BulkMessag
 
 function parsePatch(input: unknown): WebMessageFlagPatch {
   if (!isRecord(input)) throw new ApiInputError('patch must be an object');
-  const allowed = ['isRead', 'isStarred', 'isArchived', 'isDeleted'];
+  const allowed = ['isRead', 'isStarred', 'isArchived', 'isDeleted', 'isSpam'];
   if (Object.keys(input).some((key) => !allowed.includes(key))) {
     throw new ApiInputError('patch contains an unknown field');
   }

@@ -37,5 +37,6 @@ export const FOLDER_LABELS = {
   starred: 'スター付き',
   archive: 'アーカイブ',
   trash: 'ゴミ箱',
+  spam: '迷惑メール',
   all: 'すべてのメール',
 };

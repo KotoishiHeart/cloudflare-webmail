@@ -15,7 +15,7 @@ describe('scheduled maintenance routing', () => {
     expect(selected).toHaveLength(MAINTENANCE_TASKS.length);
   });
 
-  it('repeats the task cycle after seven minutes', () => {
+  it('repeats the task cycle after eight minutes', () => {
     const scheduledTime = Date.UTC(2026, 8, 6, 0, 0);
 
     expect(selectMaintenanceTask(

@@ -35,7 +35,7 @@ export async function readFlagPatch(request: Request): Promise<WebMessageFlagPat
   }
   const input = await readBoundedJson(request, MAX_PATCH_BYTES);
   if (!isRecord(input)) throw new ApiInputError('message patch must be an object');
-  const allowed = ['isRead', 'isStarred', 'isArchived', 'isDeleted'];
+  const allowed = ['isRead', 'isStarred', 'isArchived', 'isDeleted', 'isSpam'];
   if (Object.keys(input).some((key) => !allowed.includes(key))) {
     throw new ApiInputError('message patch contains an unknown field');
   }
