@@ -5,6 +5,12 @@
   height: 100dvh;
 }
 
+/* The shell is a fixed-viewport app: panels scroll internally, so the
+   document itself must never scroll. Without this, tall panel content
+   (notably a long message list) can stretch the document past the
+   viewport and drag the topbar/sidebar along with the wheel. */
+html, body { overflow: hidden; }
+
 .topbar {
   z-index: 2;
   grid-column: 1 / -1;
