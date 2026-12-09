@@ -11,6 +11,7 @@ import {
 } from '@cf-webmail/contracts';
 import {
   findUnclassifiedInbound,
+  listMailboxIds,
   listWebMessages,
   provisionMailboxWithOwner,
   provisionUserWithIdentity,
@@ -308,6 +309,20 @@ describe('Queue MIME persistence', () => {
       textPreview: expect.stringContaining('Your prize is waiting'),
       bodyTextKey: expect.stringContaining('body.txt'),
     });
+
+    // The backfill must use the per-mailbox lookup so each run seeks the
+    // spam index instead of scanning every inbound message (production:
+    // about 100k rows read per run before this change).
+    const perMailbox = await findUnclassifiedInbound(
+      env.DB, 5, NOW - 90 * 24 * 60 * 60 * 1000, MAILBOX_ID,
+    );
+    expect(perMailbox.map((candidate) => candidate.id)).toEqual([queued.messageId]);
+    const otherMailbox = await findUnclassifiedInbound(
+      env.DB, 5, NOW - 90 * 24 * 60 * 60 * 1000,
+      '019c315c-1f20-7000-8000-000000000299',
+    );
+    expect(otherMailbox).toEqual([]);
+    expect(await listMailboxIds(env.DB)).toContain(MAILBOX_ID);
 
     const result = await runSpamBackfill(
       env.DB, env.RAW_EMAILS, createWorkersAiCall(fakeAi(0.95)), NOW,

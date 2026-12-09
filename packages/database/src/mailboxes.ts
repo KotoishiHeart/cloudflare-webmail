@@ -68,6 +68,17 @@ export async function authorizeMailboxAccess(
   };
 }
 
+// Every mailbox that can receive mail, in a stable order. The spam
+// backfill walks this list so each lookup can seek its mailbox's slice
+// of the spam index instead of scanning every inbound message.
+export async function listMailboxIds(db: D1Database): Promise<string[]> {
+  const result = await db.prepare(`
+    SELECT id FROM mailboxes WHERE status = 'active'
+    ORDER BY created_at ASC, id ASC
+  `).all<{ id: string }>();
+  return result.results.map((row) => row.id);
+}
+
 export async function listAuthorizedMailboxes(
   db: D1Database,
   identity: AccessIdentityKey,

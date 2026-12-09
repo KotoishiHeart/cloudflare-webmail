@@ -77,23 +77,31 @@ export async function isKnownSender(
 
 // The next inbound messages still awaiting a spam verdict, newest first.
 // The backfill only looks back this far so a single run never tries to
-// re-classify the whole archive.
+// re-classify the whole archive. Pass a mailbox id whenever one is known:
+// with it the lookup seeks the (mailbox_id, spam_checked_at, received_at)
+// index, while the global form scans every inbound message (production:
+// about 100k rows read per run) and must not be used by the backfill.
 export async function findUnclassifiedInbound(
   db: D1Database,
   limitInput: number,
   sinceInput: number,
+  mailboxIdInput?: string,
 ): Promise<UnclassifiedInboundMessage[]> {
   const limit = Math.floor(limitInput);
   if (limit < 1 || limit > 50) throw new Error('unclassified lookup requires 1 to 50 messages');
   const since = requireTimestamp(sinceInput);
+  const mailboxId = mailboxIdInput === undefined
+    ? null
+    : normalizeId(mailboxIdInput, 'mailboxId');
   const result = await db.prepare(`
     SELECT id, mailbox_id AS mailboxId, sender, subject,
       text_preview AS textPreview, body_text_key AS bodyTextKey
     FROM messages
     WHERE direction = 'inbound' AND spam_checked_at IS NULL
       AND received_at >= ?
+      ${mailboxId === null ? '' : 'AND mailbox_id = ?'}
     ORDER BY received_at DESC, id DESC
     LIMIT ?
-  `).bind(since, limit).all<UnclassifiedInboundMessage>();
+  `).bind(...(mailboxId === null ? [since, limit] : [since, mailboxId, limit])).all<UnclassifiedInboundMessage>();
   return result.results;
 }

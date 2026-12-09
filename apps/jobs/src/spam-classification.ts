@@ -2,6 +2,8 @@ import {
   applySpamVerdict,
   findUnclassifiedInbound,
   isKnownSender,
+  listMailboxIds,
+  type UnclassifiedInboundMessage,
 } from '@cf-webmail/database';
 import {
   classifySpamMail,
@@ -105,11 +107,22 @@ export async function runSpamBackfill(
   llm: SpamDecisionCall | undefined,
   now: number,
 ): Promise<SpamBackfillResult> {
-  const candidates = await findUnclassifiedInbound(
-    db,
-    SPAM_BACKFILL_BATCH,
-    now - SPAM_BACKFILL_WINDOW_MS,
-  );
+  // One lookup per mailbox so each seeks its own slice of the spam
+  // index (mailbox_id first) instead of scanning every inbound message
+  // to find the unclassified ones. The per-run budget stays five in
+  // total; a mailbox with a backlog drains over successive runs.
+  const since = now - SPAM_BACKFILL_WINDOW_MS;
+  const candidates: UnclassifiedInboundMessage[] = [];
+  for (const mailboxId of await listMailboxIds(db)) {
+    if (candidates.length >= SPAM_BACKFILL_BATCH) break;
+    const found = await findUnclassifiedInbound(
+      db,
+      SPAM_BACKFILL_BATCH - candidates.length,
+      since,
+      mailboxId,
+    );
+    candidates.push(...found);
+  }
   let classified = 0;
   let markedSpam = 0;
   for (const candidate of candidates) {
