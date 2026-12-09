@@ -1,14 +1,19 @@
-# Staging deploy for cloudflare-webmail (manual trigger only).
+# Staging deploy for cloudflare-webmail.
 # Deploys only to the staging resources named in the staging manifest
 # secret; production is never touched and production-preflight.yml stays
 # read-only.
+#
+# Runs automatically on every push to main and manually on demand.
+# The upgrade path was proven in a real run on 2026-12-08, so the
+# automatic trigger is safe: plan/verify/preflight still gate the
+# deploy, an upgrade creates a verified staging backup in $RUNNER_TEMP
+# first, and the concurrency group serializes runs so rapid pushes can
+# not overlap a deploy in flight.
 #
 # The manifest mode selects the path: "initial" for the first deploy
 # (empty staging D1), "upgrade" for every later deploy. An upgrade
 # creates a verified staging backup in $RUNNER_TEMP first and passes it
 # to deploy with --backup; the backup is never uploaded as an artifact.
-# Until the upgrade path is proven in a real run, this workflow must
-# not gain an automatic trigger.
 #
 # Postflight checks GET /healthz behind Access, so it needs the Access
 # service token (CF_ACCESS_CLIENT_ID / CF_ACCESS_CLIENT_SECRET) as
@@ -17,6 +22,8 @@
 name: Staging deploy
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
