@@ -77,7 +77,7 @@ test('ordered migrations create the complete schema from an empty database', asy
   const migrationNames = (await readdir('migrations'))
     .filter((name) => name.endsWith('.sql'))
     .sort();
-  assert.equal(migrationNames.length, 20);
+  assert.equal(migrationNames.length, 21);
   migrationNames.forEach((name, index) => {
     assert.match(name, new RegExp(`^${String(index + 1).padStart(4, '0')}_`, 'u'));
   });
@@ -99,11 +99,15 @@ test('ordered migrations create the complete schema from an empty database', asy
       WHERE type = 'index' AND name IN (
         'idx_messages_mailbox_spam_list',
         'idx_messages_mailbox_starred_list',
+        'idx_messages_mailbox_archive_list',
+        'idx_messages_mailbox_outbox_list',
         'idx_inbound_handoffs_cleanup_pending'
       ) ORDER BY name
     `).all().map((row) => row.name);
     assert.deepEqual(sparseIndexes, [
       'idx_inbound_handoffs_cleanup_pending',
+      'idx_messages_mailbox_archive_list',
+      'idx_messages_mailbox_outbox_list',
       'idx_messages_mailbox_spam_list',
       'idx_messages_mailbox_starred_list',
     ]);
