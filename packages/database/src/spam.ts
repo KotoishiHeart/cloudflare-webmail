@@ -51,10 +51,16 @@ export async function applySpamVerdict(
 // addresses, is trusted: classifying their mail as spam would almost
 // certainly be a false positive. The bare address is matched against
 // outbound recipients because that column stores formatted addresses.
+// The outbound check only looks back to `since`: without the bound it
+// scanned every outbound message the mailbox ever sent (production:
+// about 33k rows per classification), and a leading-wildcard LIKE
+// cannot use an index. A correspondent from longer ago simply falls
+// through to the model instead of being auto-trusted.
 export async function isKnownSender(
   db: D1Database,
   mailboxIdInput: string,
   senderAddressInput: string,
+  sinceInput: number,
 ): Promise<boolean> {
   const mailboxId = normalizeId(mailboxIdInput, 'mailboxId');
   const address = senderAddressInput.trim().toLowerCase();
@@ -65,13 +71,15 @@ export async function isKnownSender(
     LIMIT 1
   `).bind(mailboxId, address).first();
   if (own !== null) return true;
+  const since = requireTimestamp(sinceInput);
   const pattern = `%${address.replaceAll('%', '^%').replaceAll('_', '^_')}%`;
   const mailed = await db.prepare(`
     SELECT 1 FROM messages
     WHERE mailbox_id = ? AND direction = 'outbound'
+      AND received_at >= ?
       AND lower(recipients) LIKE ? ESCAPE '^'
     LIMIT 1
-  `).bind(mailboxId, pattern).first();
+  `).bind(mailboxId, since, pattern).first();
   return mailed !== null;
 }
 

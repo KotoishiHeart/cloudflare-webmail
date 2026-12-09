@@ -20,6 +20,10 @@ import { errorType } from './inbound-errors.js';
 export const SPAM_BACKFILL_BATCH = 5;
 export const SPAM_BACKFILL_WINDOW_MS = 90 * 24 * 60 * 60 * 1000;
 
+// How far back a mailed correspondent still counts as trusted. Matches
+// the backfill window; older correspondents fall through to the model.
+export const KNOWN_SENDER_WINDOW_MS = 90 * 24 * 60 * 60 * 1000;
+
 export type SpamMessageInput = {
   mailboxId: string;
   messageId: string;
@@ -48,7 +52,7 @@ export async function applySpamClassificationSafely(
     const address = message.senderAddress !== ''
       ? message.senderAddress
       : extractSenderAddress(message.sender);
-    if (await isKnownSender(db, message.mailboxId, address)) {
+    if (await isKnownSender(db, message.mailboxId, address, now - KNOWN_SENDER_WINDOW_MS)) {
       await applySpamVerdict(db, message.mailboxId, message.messageId, {
         isSpam: false,
         score: 0,

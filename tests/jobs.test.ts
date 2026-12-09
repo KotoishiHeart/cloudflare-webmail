@@ -11,6 +11,7 @@ import {
 } from '@cf-webmail/contracts';
 import {
   findUnclassifiedInbound,
+  isKnownSender,
   listMailboxIds,
   listWebMessages,
   provisionMailboxWithOwner,
@@ -173,6 +174,31 @@ describe('Queue MIME persistence', () => {
       SELECT is_spam, spam_score, spam_reason FROM messages WHERE id = ?
     `).bind(ownQueued.messageId).first<Record<string, number | string | null>>();
     expect(row).toMatchObject({ is_spam: 0, spam_score: 0, spam_reason: 'known-sender' });
+  });
+
+  it('only trusts senders mailed within the recent window', async () => {
+    // The outbound check must not scan every outbound message the
+    // mailbox ever sent: it is bounded to the recent window, so a
+    // correspondent from longer ago falls through to the model.
+    const day = 24 * 60 * 60 * 1000;
+    // created_at stays at the mail's date while updated_at is now, so the
+    // backfill test's created_at alignment (which touches every
+    // unclassified row) cannot break updated_at >= created_at.
+    const insertOutbound = (id: string, address: string, receivedAt: number, sha: string) => env.DB.prepare(`
+      INSERT INTO messages (id, mailbox_id, direction, status, delivered_to,
+        received_at, raw_key, raw_sha256, raw_etag, raw_size, recipients, created_at, updated_at)
+      VALUES (?, ?, 'outbound', 'sent', ?, ?, ?, ?, ?, 0, ?, ?, ?)
+    `).bind(id, MAILBOX_ID, address, receivedAt, `raw/${id.slice(-4)}`, sha, `etag-${id.slice(-4)}`, address, receivedAt, NOW).run();
+    await insertOutbound(
+      '019c315c-1f20-7000-8000-000000000214', 'recent@example.net', NOW, 'a'.repeat(64),
+    );
+    await insertOutbound(
+      '019c315c-1f20-7000-8000-000000000215', 'old@example.net', NOW - 91 * day, 'b'.repeat(64),
+    );
+    const since = NOW - 90 * day;
+    expect(await isKnownSender(env.DB, MAILBOX_ID, 'recent@example.net', since)).toBe(true);
+    expect(await isKnownSender(env.DB, MAILBOX_ID, 'old@example.net', since)).toBe(false);
+    expect(await isKnownSender(env.DB, MAILBOX_ID, 'never@example.net', since)).toBe(false);
   });
 
   it('acknowledges an exact Queue redelivery without duplicating rows', async () => {
