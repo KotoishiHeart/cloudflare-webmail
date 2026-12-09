@@ -10,12 +10,15 @@ import {
   type InboundQueueMessage,
 } from '@cf-webmail/contracts';
 import {
+  findUnclassifiedInbound,
   listWebMessages,
   provisionMailboxWithOwner,
   provisionUserWithIdentity,
 } from '@cf-webmail/database';
 import { handleInboundEmail, type InboundEmail } from '../apps/ingest/src/email-handler.js';
 import jobsWorker from '../apps/jobs/src/index.js';
+import { runSpamBackfill } from '../apps/jobs/src/spam-classification.js';
+import { createWorkersAiCall } from '../apps/jobs/src/spam-classifier.js';
 
 const NOW = Date.UTC(2026, 6, 16, 13);
 const USER_ID = '019c315c-1f20-7000-8000-000000000201';
@@ -257,6 +260,64 @@ describe('Queue MIME persistence', () => {
       SELECT id FROM messages WHERE id = ?
     `).bind(queued.messageId).first<{ id: string }>();
     expect(row).toBeNull();
+  });
+
+  it('classifies unclassified mail in the backfill', async () => {
+    // The queue handler stamps created_at with the real clock while the
+    // staged messages carry the fixture's fictional received_at, so align
+    // created_at first: applySpamVerdict sets updated_at to the backfill's
+    // now, and the messages table requires updated_at >= created_at.
+    const alignCreatedAt = () => env.DB.prepare(`
+      UPDATE messages SET created_at = ? WHERE spam_checked_at IS NULL
+    `).bind(NOW).run();
+    await alignCreatedAt();
+    // Earlier queue tests leave a few messages unclassified (they ran
+    // without an AI binding). Mark them ham first so the backfill below
+    // sees only the message staged here; ham does not move mail out of
+    // the inbox, so this does not disturb the other tests.
+    const cleanup = await runSpamBackfill(
+      env.DB, env.RAW_EMAILS, createWorkersAiCall(fakeAi(0.1)), NOW,
+    );
+    expect(cleanup.scanned).toBeGreaterThan(0);
+    expect(cleanup.classified).toBe(cleanup.scanned);
+    expect(cleanup.markedSpam).toBe(0);
+
+    const queued = await stageInbound(
+      plainTextEmail('sender@example.net', 'Your prize is waiting', 'Your prize is waiting, click here to claim it now.'),
+      '019c315c-1f20-7000-8000-000000000213',
+    );
+    const queuedResult = await dispatchQueue(queued, 'queue-message-213');
+    expect(queuedResult.explicitAcks).toContain('queue-message-213');
+    await alignCreatedAt();
+    const before = await env.DB.prepare(`
+      SELECT spam_checked_at FROM messages WHERE id = ?
+    `).bind(queued.messageId).first<Record<string, number | null>>();
+    expect(before?.spam_checked_at).toBeNull();
+
+    // The lookup must return the camelCase fields the backfill reads:
+    // selecting the snake_case columns unaliased left them undefined and
+    // the backfill failed every message (staging tail, 2026-12-09).
+    const candidates = await findUnclassifiedInbound(
+      env.DB, 5, NOW - 90 * 24 * 60 * 60 * 1000,
+    );
+    expect(candidates.map((candidate) => candidate.id)).toEqual([queued.messageId]);
+    expect(candidates[0]).toMatchObject({
+      mailboxId: MAILBOX_ID,
+      sender: expect.stringContaining('sender@example.net'),
+      subject: 'Your prize is waiting',
+      textPreview: expect.stringContaining('Your prize is waiting'),
+      bodyTextKey: expect.stringContaining('body.txt'),
+    });
+
+    const result = await runSpamBackfill(
+      env.DB, env.RAW_EMAILS, createWorkersAiCall(fakeAi(0.95)), NOW,
+    );
+    expect(result).toEqual({ scanned: 1, classified: 1, markedSpam: 1 });
+    const row = await env.DB.prepare(`
+      SELECT is_spam, spam_score, spam_checked_at FROM messages WHERE id = ?
+    `).bind(queued.messageId).first<Record<string, number | null>>();
+    expect(row).toMatchObject({ is_spam: 1, spam_score: 0.95 });
+    expect(Number(row?.spam_checked_at)).toBeGreaterThan(0);
   });
 });
 

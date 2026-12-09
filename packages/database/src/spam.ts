@@ -87,7 +87,8 @@ export async function findUnclassifiedInbound(
   if (limit < 1 || limit > 50) throw new Error('unclassified lookup requires 1 to 50 messages');
   const since = requireTimestamp(sinceInput);
   const result = await db.prepare(`
-    SELECT id, mailbox_id, sender, subject, text_preview, body_text_key
+    SELECT id, mailbox_id AS mailboxId, sender, subject,
+      text_preview AS textPreview, body_text_key AS bodyTextKey
     FROM messages
     WHERE direction = 'inbound' AND spam_checked_at IS NULL
       AND received_at >= ?

@@ -87,6 +87,7 @@ export async function applySpamClassificationSafely(
       messageId: message.messageId,
       source,
       errorType: errorType(error),
+      error: error instanceof Error ? error.message : String(error),
     }));
     return { classified: false, markedSpam: false };
   }
@@ -113,7 +114,7 @@ export async function runSpamBackfill(
   let markedSpam = 0;
   for (const candidate of candidates) {
     const bodyText = (await loadBodyText(rawEmails, candidate.bodyTextKey))
-      ?? candidate.textPreview;
+      ?? candidate.textPreview ?? '';
     const result = await applySpamClassificationSafely(db, llm, {
       mailboxId: candidate.mailboxId,
       messageId: candidate.id,

@@ -90,7 +90,7 @@ export async function classifySpamMail(
 }
 
 export function buildSpamState(input: SpamClassificationInput): string {
-  const body = input.bodyText.slice(0, SPAM_BODY_LIMIT);
+  const body = (input.bodyText ?? '').slice(0, SPAM_BODY_LIMIT);
   return [
     `From: ${input.sender}`,
     `Subject: ${input.subject}`,
