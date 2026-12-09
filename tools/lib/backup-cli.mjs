@@ -15,7 +15,7 @@ export async function runBackupCli(argv, io = defaultIo()) {
     return 0;
   }
   if (command === 'verify') {
-    const manifest = await verifyBackup(required(options, 'backup'));
+    const manifest = await verifyBackup(required(options, 'backup'), io.log);
     io.stdout(`${JSON.stringify(summary(manifest), null, 2)}\n`);
     return 0;
   }

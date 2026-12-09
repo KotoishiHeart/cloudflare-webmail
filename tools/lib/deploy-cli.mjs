@@ -91,7 +91,7 @@ export async function runDeployCli(argv, io = defaultIo()) {
     const secrets = await validateDeploySecrets(required(options, 'secrets-file'));
     if (plan.deployment.mode === 'upgrade') {
       const backup = required(options, 'backup');
-      const backupManifest = await verifyBackup(backup);
+      const backupManifest = await verifyBackup(backup, io.log);
       assertBackupTarget(stage, plan, backupManifest);
     }
     const rollback = await loadOrCreateRollbackPlan(stage, plan, { profile: options.profile }, io);

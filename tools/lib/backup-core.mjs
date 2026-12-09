@@ -11,7 +11,7 @@ import {
   restoreD1,
   uploadR2Object,
 } from './backup-cloudflare.mjs';
-import { backupLog, exists, removePartial, writeJsonAtomic } from './backup-files.mjs';
+import { backupLog, createObjectProgress, exists, removePartial, writeJsonAtomic } from './backup-files.mjs';
 import {
   alignReferencesToExport,
   BACKUP_VERSION,
@@ -60,6 +60,7 @@ export async function createBackup(outputInput, options, runner = defaultRunner(
   validateReferences(references);
   references = await alignReferencesToExport(output, references, log);
   const entries = [];
+  const validateProgress = createObjectProgress(log, references.length, 'Validating saved objects');
   for (const [index, reference] of references.entries()) {
     const file = `objects/${String(index).padStart(8, '0')}.bin`;
     const sidecar = `objects/${String(index).padStart(8, '0')}.json`;
@@ -67,7 +68,9 @@ export async function createBackup(outputInput, options, runner = defaultRunner(
     const sidecarPath = join(output, sidecar);
     const descriptor = await readValidSidecar(sidecarPath, filePath, reference);
     entries.push({ reference, file, filePath, sidecarPath, descriptor, stagedPath: null });
+    validateProgress.tick(index + 1);
   }
+  validateProgress.finish(references.length);
   const pending = entries.filter((entry) => entry.descriptor === null);
   log(`Referenced objects: ${entries.length}; downloading ${pending.length}.\n`);
   let stagingCleanup = null;
@@ -78,7 +81,8 @@ export async function createBackup(outputInput, options, runner = defaultRunner(
       const target = { ...s3, bucket: options.bucket, credentials: s3Credentials };
       stagingCleanup = await stageS3Downloads(output, pending, target, runner);
     }
-    for (const entry of pending) {
+    const downloadProgress = createObjectProgress(log, pending.length, 'Downloading objects');
+    for (const [index, entry] of pending.entries()) {
       if (entry.stagedPath !== null && await exists(entry.stagedPath)) {
         // The staged object is complete; renaming it into place is atomic.
         await rename(entry.stagedPath, entry.filePath);
@@ -97,7 +101,9 @@ export async function createBackup(outputInput, options, runner = defaultRunner(
         sha256: sha256(content),
       };
       await writeJsonAtomic(entry.sidecarPath, entry.descriptor);
+      downloadProgress.tick(index + 1);
     }
+    downloadProgress.finish(pending.length);
   } finally {
     if (stagingCleanup !== null) await stagingCleanup();
   }
@@ -116,7 +122,7 @@ export async function createBackup(outputInput, options, runner = defaultRunner(
   return manifest;
 }
 
-export async function verifyBackup(backupInput) {
+export async function verifyBackup(backupInput, log = () => {}) {
   const backup = resolve(backupInput);
   const manifest = JSON.parse(await readFile(join(backup, 'manifest.json'), 'utf8'));
   validateBackupManifest(manifest);
@@ -131,7 +137,7 @@ export async function verifyBackup(backupInput) {
       throw new Error(`D1 export does not reference object: ${object.key}`);
     }
   }
-  await verifyObjects(backup, manifest.objects);
+  await verifyObjects(backup, manifest.objects, log);
   if (manifest.counts.objects !== manifest.objects.length) {
     throw new Error('backup object count does not match manifest');
   }
@@ -142,7 +148,8 @@ export async function restoreBackup(backupInput, options, runner = defaultRunner
   requireTarget(options);
   if (!options.emptyTarget) throw new Error('restore requires --empty-target confirmation');
   const backup = resolve(backupInput);
-  const manifest = await verifyBackup(backup);
+  const log = backupLog(runner);
+  const manifest = await verifyBackup(backup, log);
   const target = targetMetadata(options);
   const targetId = sha256(Buffer.from(JSON.stringify(target))).slice(0, 16);
   const statePath = join(backup, `restore-state.${targetId}.json`);
@@ -178,14 +185,17 @@ async function readValidSidecar(path, filePath, reference) {
   }
 }
 
-async function verifyObjects(backup, objects) {
+async function verifyObjects(backup, objects, log) {
   const concurrency = 32;
+  const progress = createObjectProgress(log, objects.length, 'Verifying backup objects');
   for (let offset = 0; offset < objects.length; offset += concurrency) {
     await Promise.all(
       objects.slice(offset, offset + concurrency)
         .map((object) => verifyDescriptor(backup, object)),
     );
+    progress.tick(Math.min(offset + concurrency, objects.length));
   }
+  progress.finish(objects.length);
 }
 
 async function bindTarget(path, target) {

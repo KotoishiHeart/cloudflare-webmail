@@ -5,6 +5,7 @@ import { writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createBackup, restoreBackup, verifyBackup } from '../lib/backup-core.mjs';
+import { createObjectProgress } from '../lib/backup-files.mjs';
 import { signS3Request } from '../lib/backup-s3.mjs';
 
 const KEY = 'mailboxes/019c315c-1f20-7000-8000-000000000801/messages/019c315c-1f20-7000-8000-000000000802/raw.eml';
@@ -37,6 +38,41 @@ describe('portable D1 and R2 backup', () => {
     const verified = await verifyBackup(backup);
     assert.equal(verified.d1.sha256, manifest.d1.sha256);
     assert.match(await readFile(join(backup, 'd1.sql'), 'utf8'), new RegExp(KEY, 'u'));
+  });
+
+  it('reports long per-object loops periodically and on finish', () => {
+    const lines = [];
+    const progress = createObjectProgress((value) => lines.push(value), 5, 'Test objects', 2);
+    progress.tick(1);
+    assert.equal(lines.length, 0);
+    progress.tick(2);
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], /Test objects: 2 \/ 5 \(\d+\.\ds\)/u);
+    progress.tick(3);
+    progress.tick(4);
+    assert.equal(lines.length, 2);
+    progress.tick(5);
+    assert.equal(lines.length, 3);
+    progress.finish(5);
+    assert.equal(lines.length, 3);
+    const partial = createObjectProgress((value) => lines.push(value), 5, 'Partial objects', 10);
+    partial.tick(3);
+    assert.equal(lines.length, 3);
+    partial.finish(5);
+    assert.equal(lines.length, 4);
+    assert.match(lines[3], /Partial objects: 5 \/ 5 \(\d+\.\ds\)/u);
+  });
+
+  it('logs object progress while creating and verifying a backup', async () => {
+    const backup = join(root, 'backup-progress');
+    const logs = [];
+    const runner = fakeBackupRunner([]);
+    runner.log = (value) => logs.push(value);
+    await createBackup(backup, OPTIONS, runner);
+    assert.ok(logs.some((line) => line.includes('Validating saved objects: 1 / 1')));
+    const verifyLogs = [];
+    await verifyBackup(backup, (value) => verifyLogs.push(value));
+    assert.ok(verifyLogs.some((line) => line.includes('Verifying backup objects: 1 / 1')));
   });
 
   it('downloads pending objects with one bulk rclone copy when a source is given', async () => {
