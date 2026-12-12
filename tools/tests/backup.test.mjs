@@ -1,5 +1,6 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -8,6 +9,7 @@ import { createBackup, restoreBackup } from '../lib/backup-core.mjs';
 import { verifyBackup } from '../lib/backup-verify.mjs';
 import { createObjectProgress } from '../lib/backup-files.mjs';
 import { signS3Request } from '../lib/backup-s3.mjs';
+import { spawnOptions } from '../lib/backup-cloudflare.mjs';
 
 const KEY = 'mailboxes/019c315c-1f20-7000-8000-000000000801/messages/019c315c-1f20-7000-8000-000000000802/raw.eml';
 const OPTIONS = {
@@ -41,8 +43,24 @@ describe('portable D1 and R2 backup', () => {
     assert.match(await readFile(join(backup, 'd1.sql'), 'utf8'), new RegExp(KEY, 'u'));
   });
 
-  it('reports long per-object loops periodically and on finish', () => {
-    const lines = [];
+  it('captures multi-megabyte command output without ENOBUFS', () => {
+    // The references query returns about 25 MB of JSON for 253k
+    // objects. Node's default spawnSync maxBuffer is 1 MB, which
+    // used to kill the backup with ENOBUFS on a fresh backup
+    // directory. Exercise the real spawn path with 2 MB of output.
+    const options = spawnOptions('pipe');
+    assert.ok(options.maxBuffer >= 32 * 1024 * 1024);
+    const result = spawnSync(
+      process.execPath,
+      ['-e', `process.stdout.write('x'.repeat(2 * 1024 * 1024))`],
+      options,
+    );
+    assert.equal(result.error, undefined);
+    assert.equal(result.status, 0);
+    assert.equal(String(result.stdout ?? '').length, 2 * 1024 * 1024);
+  });
+
+  it('reports long per-object loops periodically and on finish', () => {    const lines = [];
     const progress = createObjectProgress((value) => lines.push(value), 5, 'Test objects', 2);
     progress.tick(1);
     assert.equal(lines.length, 0);

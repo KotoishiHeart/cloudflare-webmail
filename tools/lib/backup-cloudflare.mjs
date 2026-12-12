@@ -133,12 +133,17 @@ function capture(runner, args) {
   return String(result.stdout ?? '');
 }
 
-function spawnOptions(stdio) {
+export function spawnOptions(stdio) {
   return {
     cwd: process.cwd(),
     encoding: stdio === 'pipe' ? 'utf8' : undefined,
     stdio,
     shell: false,
+    // The references query returns one JSON row per stored object
+    // (about 25 MB for 253k objects). Node's default spawnSync
+    // maxBuffer is 1 MB, which kills the child with ENOBUFS, so
+    // allow enough headroom for a much larger mailbox.
+    maxBuffer: 128 * 1024 * 1024,
     env: { ...process.env, WRANGLER_LOG_PATH: '/tmp/cf-webmail-wrangler.log' },
   };
 }
