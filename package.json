@@ -22,6 +22,7 @@
     "migrate:mail": "node tools/migrate-mail.mjs",
     "migrate:legacy": "node tools/migrate-legacy.mjs",
     "backup": "node tools/backup.mjs",
+    "create-cloudflare-tokens": "node tools/create-cloudflare-tokens.mjs",
     "create-r2-backup-token": "node tools/create-r2-backup-token.mjs",
     "deploy": "node tools/deploy.mjs",
     "upgrade": "node tools/upgrade.mjs",
