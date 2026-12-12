@@ -24,6 +24,7 @@
     "backup": "node tools/backup.mjs",
     "create-cloudflare-tokens": "node tools/create-cloudflare-tokens.mjs",
     "create-r2-backup-token": "node tools/create-r2-backup-token.mjs",
+    "list-cloudflare-tokens": "node tools/list-cloudflare-tokens.mjs",
     "deploy": "node tools/deploy.mjs",
     "upgrade": "node tools/upgrade.mjs",
     "db:migrate:local": "WRANGLER_LOG_PATH=/tmp/cf-webmail-wrangler.log wrangler d1 migrations apply cf-webmail --local --config apps/web/wrangler.jsonc",
