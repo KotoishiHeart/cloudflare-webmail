@@ -68,7 +68,9 @@ export async function findZoneId({ fetch: fetchImpl, authToken, zoneName, zoneId
   );
   const matches = Array.isArray(zones) ? zones : [];
   if (matches.length !== 1 || typeof matches[0]?.id !== 'string') {
-    throw new Error(`zone not found by name: ${zoneName}; pass --zone-id`);
+    throw new Error(
+      `zone not found by name: ${zoneName}; the parent token may lack Zone Read, or pass --zone-id`,
+    );
   }
   return matches[0].id;
 }
