@@ -84,7 +84,7 @@ export async function callCloudflareApi(fetchImpl, authToken, method, path, body
   if (!response.ok || payload?.success !== true) {
     const errors = (payload?.errors ?? []).map((item) => `${item?.code ?? ''} ${item?.message ?? ''}`.trim()).filter(Boolean);
     const detail = errors.length > 0 ? errors.join('; ') : `HTTP ${response.status}`;
-    const error = new Error(`Cloudflare API request failed: ${detail}`);
+    const error = new Error(`Cloudflare API ${method} ${path} failed: ${detail}`);
     error.apiErrors = payload?.errors ?? [];
     throw error;
   }
