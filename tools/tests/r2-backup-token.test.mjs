@@ -14,7 +14,7 @@ import {
   r2BucketResource,
   runCreateR2BackupTokenCli,
 } from '../lib/r2-backup-token.mjs';
-import { readAuthToken, writeKeysFile } from '../lib/r2-token-credentials.mjs';
+import { hasEncryptedWranglerAuth, readAuthToken, requireAuthToken, writeKeysFile } from '../lib/r2-token-credentials.mjs';
 
 const ACCOUNT = 'c265f8551645505ac986eae1cb8262a8';
 const BUCKET = 'cf-webmail-raw';
@@ -203,7 +203,7 @@ describe('R2 backup token creation', () => {
   it('reads auth from the environment first, then the wrangler config', async () => {
     const root = await mkdtemp(join(tmpdir(), 'cf-webmail-r2-token-auth-'));
     try {
-      const configDir = join(root, '.config', 'wrangler', 'config');
+      const configDir = join(root, '.config', '.wrangler', 'config');
       await mkdir(configDir, { recursive: true });
       await writeFile(join(configDir, 'default.toml'), 'oauth_token = "wrangler-oauth-token"\n', 'utf8');
       assert.equal(
@@ -216,6 +216,27 @@ describe('R2 backup token creation', () => {
       );
       assert.equal(await readAuthToken({ env: {}, home: join(root, 'no-such-home') }), null);
       await chmod(join(configDir, 'default.toml'), 0o600);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('reports an encrypted wrangler login instead of a missing token', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'cf-webmail-r2-token-enc-'));
+    try {
+      const configDir = join(root, '.config', '.wrangler', 'config');
+      await mkdir(configDir, { recursive: true });
+      await writeFile(join(configDir, 'default.enc'), '{"v":1}', 'utf8');
+      assert.equal(await hasEncryptedWranglerAuth({ env: {}, home: root }), true);
+      assert.equal(await hasEncryptedWranglerAuth({ env: {}, home: join(root, 'no-such-home') }), false);
+      await assert.rejects(
+        requireAuthToken({ env: {}, home: root }),
+        /stored encrypted/u,
+      );
+      await assert.rejects(
+        requireAuthToken({ env: {}, home: join(root, 'no-such-home') }),
+        /no Cloudflare auth token found/u,
+      );
     } finally {
       await rm(root, { recursive: true, force: true });
     }

@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { resolve } from 'node:path';
 import { parseOptions } from './ops-cli.mjs';
-import { readAuthToken, writeKeysFile } from './r2-token-credentials.mjs';
+import { requireAuthToken, writeKeysFile } from './r2-token-credentials.mjs';
 
 // Mint a dedicated, least-privilege Cloudflare API token for R2 S3
 // backup downloads and write it to the backup keys file.
@@ -170,10 +170,7 @@ export async function runCreateR2BackupTokenCli(argv, io = defaultIo()) {
     throw new Error('bucket is required: pass --bucket or a manifest with resources.r2.bucket');
   }
   const name = options.name ?? `cf-webmail-backup-r2-${permission}`;
-  const authToken = await readAuthToken({ env: io.env ?? process.env, home: io.homedir?.() ?? homedir() });
-  if (authToken === null) {
-    throw new Error('no Cloudflare auth token found: set CLOUDFLARE_API_TOKEN or run npx wrangler login');
-  }
+  const authToken = await requireAuthToken({ env: io.env ?? process.env, home: io.homedir?.() ?? homedir() });
   const token = await mintR2BackupToken({
     fetch: io.fetch ?? globalThis.fetch,
     authToken,

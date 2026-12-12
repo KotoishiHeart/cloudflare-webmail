@@ -7,7 +7,7 @@ import {
   deriveS3Keypair,
   mintR2BackupToken,
 } from './r2-backup-token.mjs';
-import { readAuthToken, writeKeysFile } from './r2-token-credentials.mjs';
+import { requireAuthToken, writeKeysFile } from './r2-token-credentials.mjs';
 
 // Create the project's Cloudflare tokens in one batch, split by actor
 // so a leak in one place cannot reach the other environment.
@@ -153,10 +153,7 @@ export async function runCreateCloudflareTokensCli(argv, io = defaultIo()) {
     throw new Error('bucket is required: pass --bucket or a manifest with resources.r2.bucket');
   }
   const zoneName = options.zone ?? 'danceylove.net';
-  const authToken = await readAuthToken({ env: io.env ?? process.env, home: io.homedir?.() ?? homedir() });
-  if (authToken === null) {
-    throw new Error('no Cloudflare auth token found: set CLOUDFLARE_API_TOKEN or run npx wrangler login');
-  }
+  const authToken = await requireAuthToken({ env: io.env ?? process.env, home: io.homedir?.() ?? homedir() });
   const fetchImpl = io.fetch ?? globalThis.fetch;
   const force = Boolean(options.force);
   if (only !== 'backup') {

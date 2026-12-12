@@ -1,4 +1,4 @@
-import { chmod, readFile, writeFile } from 'node:fs/promises';
+import { chmod, readFile, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -6,20 +6,28 @@ import { join, resolve } from 'node:path';
 // Cloudflare auth token comes from, and how the derived S3 keys file
 // is written. The token value itself is never printed or stored
 // anywhere except the keys file (mode 600).
+//
+// Wrangler keeps its login under the global config directory, which
+// is ~/.config/.wrangler (XDG) or the legacy ~/.wrangler, with the
+// auth file at config/default.toml. Wrangler 4 stores the login
+// encrypted in config/default.enc when the OS keyring is in use, and
+// a script cannot read that; in that case the user must set
+// CLOUDFLARE_API_TOKEN (a parent token with Account API Tokens Write)
+// or log in with the keyring disabled so the token is plaintext.
+export function wranglerConfigDirs({ env = process.env, home = homedir() } = {}) {
+  const configHome = env?.XDG_CONFIG_HOME && env.XDG_CONFIG_HOME !== ''
+    ? env.XDG_CONFIG_HOME
+    : join(home, '.config');
+  return [join(configHome, '.wrangler'), join(home, '.wrangler')];
+}
+
 export async function readAuthToken({ env = process.env, home = homedir() } = {}) {
   if (typeof env?.CLOUDFLARE_API_TOKEN === 'string' && env.CLOUDFLARE_API_TOKEN !== '') {
     return env.CLOUDFLARE_API_TOKEN;
   }
-  const configHome = env?.XDG_CONFIG_HOME && env.XDG_CONFIG_HOME !== ''
-    ? env.XDG_CONFIG_HOME
-    : join(home, '.config');
-  const candidates = [
-    join(configHome, 'wrangler', 'config', 'default.toml'),
-    join(home, '.wrangler', 'config', 'default.toml'),
-  ];
-  for (const path of candidates) {
+  for (const dir of wranglerConfigDirs({ env, home })) {
     try {
-      const text = await readFile(path, 'utf8');
+      const text = await readFile(join(dir, 'config', 'default.toml'), 'utf8');
       const match = /oauth_token\s*=\s*"([^"]+)"/u.exec(text);
       if (match?.[1]) return match[1];
     } catch {
@@ -27,6 +35,31 @@ export async function readAuthToken({ env = process.env, home = homedir() } = {}
     }
   }
   return null;
+}
+
+export async function hasEncryptedWranglerAuth({ env = process.env, home = homedir() } = {}) {
+  for (const dir of wranglerConfigDirs({ env, home })) {
+    try {
+      await stat(join(dir, 'config', 'default.enc'));
+      return true;
+    } catch {
+      // No encrypted auth file here.
+    }
+  }
+  return false;
+}
+
+export async function requireAuthToken({ env = process.env, home = homedir() } = {}) {
+  const token = await readAuthToken({ env, home });
+  if (token !== null) return token;
+  if (await hasEncryptedWranglerAuth({ env, home })) {
+    throw new Error(
+      'the wrangler login is stored encrypted (config/default.enc) and cannot be read by this tool: '
+      + 'set CLOUDFLARE_API_TOKEN to a parent token with Account API Tokens Write, '
+      + 'or log in with CLOUDFLARE_AUTH_USE_KEYRING=false npx wrangler login so the token is stored in plaintext',
+    );
+  }
+  throw new Error('no Cloudflare auth token found: set CLOUDFLARE_API_TOKEN or run npx wrangler login');
 }
 
 export async function writeKeysFile(path, { accountId, accessKeyId, secretAccessKey }, { force = false } = {}) {
