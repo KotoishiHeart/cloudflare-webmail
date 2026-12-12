@@ -85,6 +85,7 @@ bindSettingsLabels({
   onPreferences: settings.savePreferences,
   onCreateLabel: settings.addLabel,
   onDeleteLabel: settings.removeLabel,
+  onDeleteTrustedSender: settings.removeTrustedSender,
 });
 bindRuleController({
   getMailbox: selectedMailbox,

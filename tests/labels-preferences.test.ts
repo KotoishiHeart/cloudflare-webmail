@@ -89,6 +89,7 @@ describe('mailbox labels and user preferences', () => {
       rawSize: 13,
       bodyTextKey: null,
       bodyHtmlKey: null,
+      authPass: null,
       attachments: [],
       createdAt: NOW,
     });

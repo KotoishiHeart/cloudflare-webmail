@@ -113,6 +113,7 @@ export async function processInboundQueueMessage(
         sender: record.sender,
         subject: record.subject,
         bodyText: prepared.bodyText,
+        authPass: record.authPass,
       },
       now,
       'inbound',

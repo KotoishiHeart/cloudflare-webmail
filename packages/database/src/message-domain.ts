@@ -37,6 +37,7 @@ export type InboundMessageRecord = {
   rawSize: number;
   bodyTextKey: string | null;
   bodyHtmlKey: string | null;
+  authPass: boolean | null;
   attachments: InboundAttachmentRecord[];
   createdAt: number;
 };

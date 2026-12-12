@@ -13,6 +13,7 @@ export const state = {
   revision: 0,
   searchFilters: { ...EMPTY_SEARCH_FILTERS },
   labels: [],
+  trustedSenders: [],
   rules: [],
   ruleRuns: [],
   preferences: {
@@ -53,6 +54,7 @@ export function selectMailbox(mailboxId) {
   state.nextCursor = null;
   state.selectedMessageIds.clear();
   state.labels = [];
+  state.trustedSenders = [];
   state.rules = [];
   state.ruleRuns = [];
   state.revision += 1;
@@ -60,6 +62,10 @@ export function selectMailbox(mailboxId) {
 
 export function setLabels(labels) {
   state.labels = labels;
+}
+
+export function setTrustedSenders(trustedSenders) {
+  state.trustedSenders = trustedSenders;
 }
 
 export function setPreferences(preferences) {

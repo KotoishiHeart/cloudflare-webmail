@@ -10,13 +10,8 @@ import {
   getMessageBody,
 } from './message-object-api.js';
 import { getSession } from './session-api.js';
-import {
-  createLabel,
-  getLabels,
-  patchLabel,
-  putMessageLabels,
-  removeLabel,
-} from './label-api.js';
+import { routeLabels } from './label-routes.js';
+import { routeTrustedSenders } from './trusted-sender-routes.js';
 import { preferencesResponse } from './preferences-api.js';
 import {
   applyRuleRun,
@@ -94,14 +89,11 @@ async function routeKnownApi(
     return apiError('method_not_allowed', 405, 'GET, POST, PATCH');
   }
 
-  const mailboxLabels = pathname.match(/^\/api\/mailboxes\/([^/]+)\/labels$/u);
-  if (mailboxLabels !== null) {
-    if (request.method === 'GET') return getLabels(env.DB, identity, mailboxLabels[1] ?? '');
-    if (request.method === 'POST') {
-      return createLabel(request, env.DB, identity, mailboxLabels[1] ?? '', now);
-    }
-    return apiError('method_not_allowed', 405, 'GET, POST');
-  }
+  const labels = await routeLabels(request, env, identity, pathname, now);
+  if (labels !== null) return labels;
+
+  const trustedSenders = await routeTrustedSenders(request, env.DB, identity, pathname);
+  if (trustedSenders !== null) return trustedSenders;
 
   const mailboxRules = pathname.match(/^\/api\/mailboxes\/([^/]+)\/rules$/u);
   if (mailboxRules !== null) {
@@ -168,37 +160,6 @@ async function routeKnownApi(
     return request.method === 'GET'
       ? getRuleRun(env.DB, identity, mailboxRuleRun[1] ?? '', mailboxRuleRun[2] ?? '')
       : apiError('method_not_allowed', 405, 'GET');
-  }
-
-  const mailboxLabel = pathname.match(/^\/api\/mailboxes\/([^/]+)\/labels\/([^/]+)$/u);
-  if (mailboxLabel !== null) {
-    if (request.method === 'PATCH') {
-      return patchLabel(
-        request,
-        env.DB,
-        identity,
-        mailboxLabel[1] ?? '',
-        mailboxLabel[2] ?? '',
-        now,
-      );
-    }
-    if (request.method === 'DELETE') {
-      return removeLabel(
-        request,
-        env.DB,
-        identity,
-        mailboxLabel[1] ?? '',
-        mailboxLabel[2] ?? '',
-      );
-    }
-    return apiError('method_not_allowed', 405, 'PATCH, DELETE');
-  }
-
-  const messageLabels = pathname.match(/^\/api\/messages\/([^/]+)\/labels$/u);
-  if (messageLabels !== null) {
-    return request.method === 'PUT'
-      ? putMessageLabels(request, env.DB, identity, messageLabels[1] ?? '', now)
-      : apiError('method_not_allowed', 405, 'PUT');
   }
 
   const attachment = pathname.match(/^\/api\/messages\/([^/]+)\/attachments\/(\d+)$/u);

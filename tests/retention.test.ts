@@ -103,7 +103,7 @@ async function fixture(messageId: string): Promise<void> {
     recipients: 'retained@example.com', cc: '', replyTo: '', dateHeader: '',
     receivedAt: CREATED, textPreview: 'retention', rawKey: key,
     rawSha256: messageId.endsWith('3') ? 'c'.repeat(64) : 'd'.repeat(64),
-    rawEtag: object.etag, rawSize: 3, bodyTextKey: null, bodyHtmlKey: null,
+    rawEtag: object.etag, rawSize: 3, bodyTextKey: null, bodyHtmlKey: null, authPass: null,
     attachments: [], createdAt: CREATED,
   });
   await env.DB.prepare(`

@@ -1,3 +1,4 @@
+import { extractSenderAddress, recordTrustedSender } from './spam.js';
 import { normalizeId, requireTimestamp } from './validation.js';
 import type { WebMessageFlagPatch } from './web-message-domain.js';
 
@@ -35,6 +36,7 @@ export async function updateWebMessageFlags(
     SET ${assignments.join(', ')}, updated_at = ?
     WHERE id = ? AND mailbox_id = ?
   `).bind(...values, now, messageId, mailboxId).run();
+  if (patch.isSpam === false) await recordTrustedSenderForMessage(db, mailboxId, messageId, now);
 }
 
 export async function bulkUpdateWebMessageFlags(
@@ -89,10 +91,35 @@ export async function bulkUpdateWebMessageFlags(
     messageIds.length,
   ).all<{ id: string }>();
   if (result.results.length !== messageIds.length) throw new WebMessageSetChangedError();
+  if (patch.isSpam === false) {
+    for (const messageId of messageIds) {
+      await recordTrustedSenderForMessage(db, mailboxId, messageId, now);
+    }
+  }
   return result.results.length;
 }
 
 export class WebMessageSetChangedError extends Error {}
+
+// Records the sender of an unmarked message as trusted for the
+// mailbox. Only "not spam" records trust; marking a message as spam
+// never does. The message's own authentication is not checked here:
+// trust only takes effect later, when a message from that sender
+// actually passes authentication for the sender domain.
+async function recordTrustedSenderForMessage(
+  db: D1Database,
+  mailboxId: string,
+  messageId: string,
+  now: number,
+): Promise<void> {
+  const row = await db.prepare(`
+    SELECT sender FROM messages WHERE id = ? AND mailbox_id = ?
+  `).bind(messageId, mailboxId).first<{ sender: string }>();
+  if (row === null) return;
+  const address = extractSenderAddress(row.sender);
+  if (!address.includes('@')) return;
+  await recordTrustedSender(db, mailboxId, address, now);
+}
 
 function addFlag(
   assignments: string[],

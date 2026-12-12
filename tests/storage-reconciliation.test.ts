@@ -133,6 +133,7 @@ describe('R2 storage reconciliation', () => {
       rawSize: 3,
       bodyTextKey: bodyKey,
       bodyHtmlKey: null,
+      authPass: null,
       attachments: [{
         ordinal: 0,
         filename: 'evidence.txt',
@@ -221,6 +222,7 @@ describe('R2 storage reconciliation', () => {
       rawSize: 3,
       bodyTextKey: null,
       bodyHtmlKey: null,
+      authPass: null,
       attachments,
       createdAt: NOW,
     });

@@ -1,7 +1,9 @@
 import {
   createLabel,
   deleteLabel,
+  deleteTrustedSender,
   getLabels,
+  getTrustedSenders,
   patchPreferences,
   putMessageLabels,
 } from './api.js';
@@ -10,11 +12,13 @@ import {
   applyPreferences,
   openSettings,
   renderManagedLabels,
+  renderTrustedSenders,
 } from './settings-labels.js';
 import {
   setLabels,
   setPreferences,
   setSearchFilters,
+  setTrustedSenders,
   state,
 } from './state.js';
 import { renderLabelFilter, renderSearch } from './search.js';
@@ -23,10 +27,12 @@ export function createMailboxSettingsController(dependencies) {
   return {
     applyPreferences,
     loadLabels,
+    loadTrustedSenders,
     saveMessageLabels,
     savePreferences,
     addLabel,
     removeLabel,
+    removeTrustedSender,
     openSettingsPanel,
     refreshAfterRuleMutation,
   };
@@ -100,9 +106,33 @@ export function createMailboxSettingsController(dependencies) {
     }
   }
 
+  async function loadTrustedSenders() {
+    if (!state.mailboxId) {
+      setTrustedSenders([]);
+      return;
+    }
+    const data = await getTrustedSenders(state.mailboxId);
+    setTrustedSenders(data.trustedSenders);
+  }
+
+  async function removeTrustedSender(senderAddress) {
+    try {
+      await deleteTrustedSender(state.mailboxId, senderAddress);
+      await loadTrustedSenders();
+      renderTrustedSenders(state.trustedSenders);
+      dependencies.status('信頼する差出人を削除しました。');
+    } catch (error) {
+      dependencies.error(error, '信頼する差出人を削除できませんでした。');
+      throw error;
+    }
+  }
+
   async function openSettingsPanel() {
     const mailbox = dependencies.selectedMailbox();
-    openSettings(mailbox, state.session.mailboxes, state.preferences, state.labels);
+    await loadTrustedSenders();
+    openSettings(
+      mailbox, state.session.mailboxes, state.preferences, state.labels, state.trustedSenders,
+    );
     await openMailboxRuleManager(mailbox);
   }
 

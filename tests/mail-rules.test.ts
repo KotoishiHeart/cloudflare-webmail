@@ -241,7 +241,7 @@ async function message(id: string, subject: string, sender: string, preview: str
     dateHeader: 'Fri, 17 Jul 2026 05:00:00 GMT', receivedAt: NOW,
     textPreview: preview, rawKey: `mailboxes/${MAILBOX_ID}/messages/${id}/raw.eml`,
     rawSha256: hash.repeat(64), rawEtag: `etag-${hash}`, rawSize: 1024,
-    bodyTextKey: null, bodyHtmlKey: null, attachments: [], createdAt: NOW,
+    bodyTextKey: null, bodyHtmlKey: null, authPass: null, attachments: [], createdAt: NOW,
   });
 }
 

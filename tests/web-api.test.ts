@@ -91,6 +91,7 @@ describe('authorized webmail API', () => {
       rawSize: 15,
       bodyTextKey: `${PREFIX}/body.txt`,
       bodyHtmlKey: `${PREFIX}/body.html`,
+      authPass: null,
       attachments: [{
         ordinal: 0,
         filename: 'notes 日本語.txt',

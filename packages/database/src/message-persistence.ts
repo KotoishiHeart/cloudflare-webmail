@@ -44,13 +44,13 @@ function prepareMessageInsert(db: D1Database, record: InboundMessageRecord): D1P
       envelope_from, delivered_to, rfc_message_id, in_reply_to, references_header,
       subject, sender, recipients, cc, reply_to, date_header, received_at,
       text_preview, raw_key, raw_sha256, raw_etag, raw_size,
-      body_text_key, body_html_key, attachment_count, created_at, updated_at
+      body_text_key, body_html_key, attachment_count, auth_pass, created_at, updated_at
     ) VALUES (
       ?, ?, 'inbound', ?, ?,
       ?, ?, ?, ?, ?,
       ?, ?, ?, ?, ?, ?, ?,
       ?, ?, ?, ?, ?,
-      ?, ?, ?, ?, ?
+      ?, ?, ?, ?, ?, ?
     )
     ON CONFLICT DO NOTHING
   `).bind(
@@ -60,7 +60,9 @@ function prepareMessageInsert(db: D1Database, record: InboundMessageRecord): D1P
     record.recipients, record.cc, record.replyTo, record.dateHeader,
     record.receivedAt, record.textPreview, record.rawKey, record.rawSha256,
     record.rawEtag, record.rawSize, record.bodyTextKey, record.bodyHtmlKey,
-    record.attachments.length, record.createdAt, record.createdAt,
+    record.attachments.length,
+    record.authPass === null ? null : record.authPass ? 1 : 0,
+    record.createdAt, record.createdAt,
   );
 }
 

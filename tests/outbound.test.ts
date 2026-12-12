@@ -91,6 +91,7 @@ describe('outbound delivery', () => {
       rawSize: 12,
       bodyTextKey: `${sourcePrefix}/body.txt`,
       bodyHtmlKey: null,
+      authPass: null,
       attachments: [],
       createdAt: NOW - 60_000,
     });

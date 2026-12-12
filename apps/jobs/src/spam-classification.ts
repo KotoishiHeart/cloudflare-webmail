@@ -2,6 +2,7 @@ import {
   applySpamVerdict,
   findUnclassifiedInbound,
   isKnownSender,
+  isTrustedSender,
   listMailboxIds,
   type UnclassifiedInboundMessage,
 } from '@cf-webmail/database';
@@ -31,6 +32,7 @@ export type SpamMessageInput = {
   sender: string;
   subject: string;
   bodyText: string;
+  authPass: boolean | null;
 };
 
 export type SpamClassificationResult = {
@@ -57,6 +59,21 @@ export async function applySpamClassificationSafely(
         isSpam: false,
         score: 0,
         reason: 'known-sender',
+      }, now);
+      return { classified: true, markedSpam: false };
+    }
+    // A trusted sender skips the model only when this message really
+    // authenticated for the sender domain. A spoofed From address fails
+    // authentication (authPass false or unknown) and falls through to
+    // the model, so it cannot ride on the trusted entry.
+    if (
+      message.authPass === true
+      && await isTrustedSender(db, message.mailboxId, address)
+    ) {
+      await applySpamVerdict(db, message.mailboxId, message.messageId, {
+        isSpam: false,
+        score: 0,
+        reason: 'trusted-sender',
       }, now);
       return { classified: true, markedSpam: false };
     }
@@ -139,6 +156,9 @@ export async function runSpamBackfill(
       sender: candidate.sender,
       subject: candidate.subject,
       bodyText,
+      authPass: candidate.authPass === 1
+        ? true
+        : candidate.authPass === 0 ? false : null,
     }, now, 'backfill');
     if (result.classified) classified += 1;
     if (result.markedSpam) markedSpam += 1;

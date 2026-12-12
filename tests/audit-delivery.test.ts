@@ -41,7 +41,7 @@ describe('audit and delivery events', () => {
       receivedAt: NOW, textPreview: 'audit',
       rawKey: `mailboxes/${MAILBOX_ID}/messages/${MESSAGE_ID}/raw.eml`,
       rawSha256: 'e'.repeat(64), rawEtag: 'audit-etag', rawSize: 5,
-      bodyTextKey: null, bodyHtmlKey: null, attachments: [], createdAt: NOW,
+      bodyTextKey: null, bodyHtmlKey: null, authPass: null, attachments: [], createdAt: NOW,
     });
   });
 

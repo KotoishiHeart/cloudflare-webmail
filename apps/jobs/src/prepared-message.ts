@@ -6,6 +6,7 @@ import type {
   MessageStatus,
 } from '@cf-webmail/database';
 import type { Attachment, Email } from 'postal-mime';
+import { parseAuthPass } from './auth-results.js';
 import { sha256Hex } from './hashing.js';
 import {
   cleanMailField,
@@ -73,6 +74,9 @@ export function toMessageRecord(
 ): InboundMessageRecord {
   const email = prepared.parsed;
   const previewSource = email?.text || textFromHtml(email?.html ?? '');
+  const fromAddress = email?.from && 'address' in email.from
+    ? email.from.address ?? ''
+    : queueMessage.envelope.from;
   return {
     id: queueMessage.messageId,
     mailboxId: queueMessage.mailboxId,
@@ -103,6 +107,7 @@ export function toMessageRecord(
     rawSize: queueMessage.staging.rawSize,
     bodyTextKey: prepared.bodyTextKey,
     bodyHtmlKey: prepared.bodyHtmlKey,
+    authPass: parseAuthPass(email?.headers ?? [], fromAddress),
     attachments: prepared.attachments,
     createdAt: now,
   };

@@ -13,7 +13,89 @@ export type UnclassifiedInboundMessage = {
   subject: string;
   textPreview: string;
   bodyTextKey: string | null;
+  authPass: number | null;
 };
+
+export type TrustedSender = {
+  senderAddress: string;
+  createdAt: number;
+};
+
+// A sender the user explicitly marked as not-spam for this mailbox.
+// Trust alone never skips classification: the caller must also confirm
+// the message authenticated for the sender domain (auth_pass = 1), so
+// a spoofed From address cannot ride on a trusted entry.
+export async function isTrustedSender(
+  db: D1Database,
+  mailboxIdInput: string,
+  senderAddressInput: string,
+): Promise<boolean> {
+  const mailboxId = normalizeId(mailboxIdInput, 'mailboxId');
+  const address = senderAddressInput.trim().toLowerCase();
+  if (address === '') return false;
+  const row = await db.prepare(`
+    SELECT 1 FROM trusted_senders
+    WHERE mailbox_id = ? AND sender_address = ?
+    LIMIT 1
+  `).bind(mailboxId, address).first();
+  return row !== null;
+}
+
+// Records a sender as trusted for a mailbox. Idempotent: marking the
+// same sender again keeps the original entry.
+export async function recordTrustedSender(
+  db: D1Database,
+  mailboxIdInput: string,
+  senderAddressInput: string,
+  nowInput: number,
+): Promise<void> {
+  const mailboxId = normalizeId(mailboxIdInput, 'mailboxId');
+  const address = senderAddressInput.trim().toLowerCase();
+  if (address === '') return;
+  const now = requireTimestamp(nowInput);
+  await db.prepare(`
+    INSERT OR IGNORE INTO trusted_senders
+      (mailbox_id, sender_address, source, created_at)
+    VALUES (?, ?, 'manual-unmark', ?)
+  `).bind(mailboxId, address, now).run();
+}
+
+export async function listTrustedSenders(
+  db: D1Database,
+  mailboxIdInput: string,
+): Promise<TrustedSender[]> {
+  const mailboxId = normalizeId(mailboxIdInput, 'mailboxId');
+  const result = await db.prepare(`
+    SELECT sender_address AS senderAddress, created_at AS createdAt
+    FROM trusted_senders
+    WHERE mailbox_id = ?
+    ORDER BY sender_address ASC
+  `).bind(mailboxId).all<TrustedSender>();
+  return result.results;
+}
+
+export async function removeTrustedSender(
+  db: D1Database,
+  mailboxIdInput: string,
+  senderAddressInput: string,
+): Promise<boolean> {
+  const mailboxId = normalizeId(mailboxIdInput, 'mailboxId');
+  const address = senderAddressInput.trim().toLowerCase();
+  if (address === '') return false;
+  const result = await db.prepare(`
+    DELETE FROM trusted_senders
+    WHERE mailbox_id = ? AND sender_address = ?
+  `).bind(mailboxId, address).run();
+  return Number(result.meta.changes ?? 0) > 0;
+}
+
+// Extracts the bare address from a formatted sender ("Name <a@b>" or
+// a bare address). The stored sender column keeps the formatted form,
+// so the unmark hook needs this to record the trusted address.
+export function extractSenderAddress(formatted: string): string {
+  const bracket = formatted.match(/<([^<>]+)>/u);
+  return (bracket?.[1] ?? formatted).trim().toLowerCase();
+}
 
 // Records an LLM spam verdict on a message. The flag is what the spam
 // folder reads; the score and reason are kept so the user can see why
@@ -103,7 +185,8 @@ export async function findUnclassifiedInbound(
     : normalizeId(mailboxIdInput, 'mailboxId');
   const result = await db.prepare(`
     SELECT id, mailbox_id AS mailboxId, sender, subject,
-      text_preview AS textPreview, body_text_key AS bodyTextKey
+      text_preview AS textPreview, body_text_key AS bodyTextKey,
+      auth_pass AS authPass
     FROM messages
     WHERE direction = 'inbound' AND spam_checked_at IS NULL
       AND received_at >= ?

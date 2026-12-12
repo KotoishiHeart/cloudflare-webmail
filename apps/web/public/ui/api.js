@@ -54,6 +54,17 @@ export async function deleteLabel(mailboxId, labelId) {
   );
 }
 
+export async function getTrustedSenders(mailboxId) {
+  return requestJson(`/api/mailboxes/${encodeURIComponent(mailboxId)}/trusted-senders`);
+}
+
+export async function deleteTrustedSender(mailboxId, senderAddress) {
+  return requestJson(
+    `/api/mailboxes/${encodeURIComponent(mailboxId)}/trusted-senders/${encodeURIComponent(senderAddress)}`,
+    { method: 'DELETE' },
+  );
+}
+
 export async function putMessageLabels(messageId, labelIds) {
   return requestJson(`/api/messages/${encodeURIComponent(messageId)}/labels`, {
     method: 'PUT',
